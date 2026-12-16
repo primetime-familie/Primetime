@@ -18,7 +18,7 @@ auf dem Handy wie eine App installieren.
 
 ### 2. Anmeldung einstellen
 Unter **Authentication**:
-1. **URL Configuration** › **Site URL**: `https://primetime-familie.github.io/primetime/`
+1. **URL Configuration** › **Site URL**: `https://primetime-familie.github.io/Primetime/`
    und dieselbe Adresse unter **Redirect URLs** hinzufügen.
 2. **Emails** › Vorlagen **„Magic Link“** und **„Confirm signup“**: Betreff
    `Dein Anmeldecode für Primetime` und als Text den Inhalt von
