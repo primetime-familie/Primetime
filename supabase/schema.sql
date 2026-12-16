@@ -1,0 +1,393 @@
+-- =====================================================================
+-- Primetime – Datenbank-Einrichtung für Supabase
+-- Einmal komplett im Supabase SQL Editor ausführen ("Run").
+-- Jede Person sieht nur Kalender, in denen sie Mitglied ist.
+-- =====================================================================
+
+-- ---------- Tabellen ----------
+create table if not exists public.profiles (
+  id          uuid primary key references auth.users on delete cascade,
+  name        text not null default '' check (char_length(name) <= 40),
+  color       text not null default '#2a9d8f' check (color ~ '^#[0-9a-fA-F]{6}$'),
+  bl          text not null default '' check (char_length(bl) <= 2),
+  created_at  timestamptz not null default now()
+);
+
+create table if not exists public.calendars (
+  id          uuid primary key default gen_random_uuid(),
+  name        text not null check (char_length(name) between 1 and 60),
+  color       text not null default '#2a9d8f' check (color ~ '^#[0-9a-fA-F]{6}$'),
+  created_by  uuid references auth.users on delete set null default auth.uid(),
+  created_at  timestamptz not null default now()
+);
+
+create table if not exists public.members (
+  calendar_id uuid not null references public.calendars on delete cascade,
+  user_id     uuid not null references auth.users on delete cascade,
+  role        text not null default 'member' check (role in ('admin','member','viewer')),
+  joined_at   timestamptz not null default now(),
+  primary key (calendar_id, user_id)
+);
+
+create table if not exists public.invites (
+  id          uuid primary key default gen_random_uuid(),
+  calendar_id uuid not null references public.calendars on delete cascade,
+  role        text not null default 'member' check (role in ('admin','member','viewer')),
+  token       text not null unique default replace(gen_random_uuid()::text,'-','') || replace(gen_random_uuid()::text,'-',''),
+  created_by  uuid references auth.users on delete set null default auth.uid(),
+  created_at  timestamptz not null default now(),
+  expires_at  timestamptz not null default now() + interval '14 days',
+  uses        int not null default 0
+);
+
+create table if not exists public.events (
+  id          uuid primary key default gen_random_uuid(),
+  calendar_id uuid not null references public.calendars on delete cascade,
+  title       text not null check (char_length(title) between 1 and 200),
+  start_date  date not null,
+  end_date    date,
+  all_day     boolean not null default false,
+  start_time  text not null default '' check (start_time ~ '^([0-2][0-9]:[0-5][0-9])?$'),
+  end_time    text not null default '' check (end_time ~ '^([0-2][0-9]:[0-5][0-9])?$'),
+  location    text not null default '' check (char_length(location) <= 200),
+  address     text not null default '' check (char_length(address) <= 300),
+  description text not null default '' check (char_length(description) <= 5000),
+  color       text not null default '' check (color ~ '^(#[0-9a-fA-F]{6})?$'),
+  people      uuid[] not null default '{}',
+  rec         text not null default 'none' check (rec in ('none','daily','weekly','monthly','yearly')),
+  until       date,
+  exdates     date[] not null default '{}',
+  remind      text not null default '' check (remind in ('','0','10','30','60','1440')),
+  photos      text[] not null default '{}',
+  created_by  uuid references auth.users on delete set null default auth.uid(),
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+create index if not exists events_cal_idx on public.events (calendar_id, start_date);
+
+create table if not exists public.comments (
+  id          uuid primary key default gen_random_uuid(),
+  event_id    uuid not null references public.events on delete cascade,
+  user_id     uuid references auth.users on delete set null default auth.uid(),
+  body        text not null check (char_length(body) between 1 and 2000),
+  created_at  timestamptz not null default now()
+);
+create index if not exists comments_ev_idx on public.comments (event_id);
+
+create table if not exists public.notes (
+  id          uuid primary key default gen_random_uuid(),
+  calendar_id uuid not null references public.calendars on delete cascade,
+  event_id    uuid references public.events on delete set null,
+  title       text not null default 'Notiz' check (char_length(title) <= 200),
+  body        text not null default '' check (char_length(body) <= 10000),
+  user_id     uuid references auth.users on delete set null default auth.uid(),
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+
+create table if not exists public.lists (
+  id          uuid primary key default gen_random_uuid(),
+  calendar_id uuid not null references public.calendars on delete cascade,
+  name        text not null check (char_length(name) between 1 and 80),
+  created_at  timestamptz not null default now()
+);
+
+create table if not exists public.list_items (
+  id          uuid primary key default gen_random_uuid(),
+  list_id     uuid not null references public.lists on delete cascade,
+  text        text not null check (char_length(text) between 1 and 300),
+  done        boolean not null default false,
+  created_at  timestamptz not null default now()
+);
+
+create table if not exists public.polls (
+  id          uuid primary key default gen_random_uuid(),
+  calendar_id uuid not null references public.calendars on delete cascade,
+  title       text not null check (char_length(title) between 1 and 200),
+  start_time  text not null default '' check (start_time ~ '^([0-2][0-9]:[0-5][0-9])?$'),
+  closed      boolean not null default false,
+  created_by  uuid references auth.users on delete set null default auth.uid(),
+  created_at  timestamptz not null default now()
+);
+
+create table if not exists public.poll_options (
+  id          uuid primary key default gen_random_uuid(),
+  poll_id     uuid not null references public.polls on delete cascade,
+  day         date not null
+);
+
+create table if not exists public.poll_votes (
+  option_id   uuid not null references public.poll_options on delete cascade,
+  user_id     uuid not null references auth.users on delete cascade default auth.uid(),
+  primary key (option_id, user_id)
+);
+
+create table if not exists public.activity (
+  id          bigint generated always as identity primary key,
+  calendar_id uuid not null references public.calendars on delete cascade,
+  user_id     uuid references auth.users on delete set null default auth.uid(),
+  text        text not null check (char_length(text) <= 300),
+  created_at  timestamptz not null default now()
+);
+create index if not exists activity_cal_idx on public.activity (calendar_id, created_at desc);
+
+-- ---------- Hilfsfunktionen für Rechte ----------
+create or replace function public.my_role(cal uuid) returns text
+language sql stable security definer set search_path = '' as $$
+  select role from public.members where calendar_id = cal and user_id = auth.uid()
+$$;
+create or replace function public.is_member(cal uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.members where calendar_id = cal and user_id = auth.uid())
+$$;
+create or replace function public.can_write(cal uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.members where calendar_id = cal and user_id = auth.uid() and role in ('admin','member'))
+$$;
+create or replace function public.is_admin(cal uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.members where calendar_id = cal and user_id = auth.uid() and role = 'admin')
+$$;
+create or replace function public.shares_calendar(other uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select other = auth.uid() or exists (
+    select 1 from public.members a join public.members b on a.calendar_id = b.calendar_id
+    where a.user_id = auth.uid() and b.user_id = other)
+$$;
+create or replace function public.event_cal(ev uuid) returns uuid
+language sql stable security definer set search_path = '' as $$
+  select calendar_id from public.events where id = ev
+$$;
+create or replace function public.list_cal(l uuid) returns uuid
+language sql stable security definer set search_path = '' as $$
+  select calendar_id from public.lists where id = l
+$$;
+create or replace function public.poll_cal(p uuid) returns uuid
+language sql stable security definer set search_path = '' as $$
+  select calendar_id from public.polls where id = p
+$$;
+create or replace function public.option_cal(o uuid) returns uuid
+language sql stable security definer set search_path = '' as $$
+  select p.calendar_id from public.poll_options o2 join public.polls p on p.id = o2.poll_id where o2.id = o
+$$;
+
+-- ---------- Automatik ----------
+create or replace function public.handle_new_user() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  insert into public.profiles (id, name, color)
+  values (new.id, left(split_part(coalesce(new.email,''), '@', 1), 40),
+          (array['#ff6b57','#2f9bff','#22a06b','#f5a524','#a259ff','#ff4d9a','#14b8c4'])[1 + floor(random()*7)::int])
+  on conflict (id) do nothing;
+  return new;
+end $$;
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+create or replace function public.touch_updated_at() returns trigger
+language plpgsql as $$ begin new.updated_at = now(); return new; end $$;
+drop trigger if exists events_touch on public.events;
+create trigger events_touch before update on public.events for each row execute function public.touch_updated_at();
+drop trigger if exists notes_touch on public.notes;
+create trigger notes_touch before update on public.notes for each row execute function public.touch_updated_at();
+
+-- Kalender anlegen (die anlegende Person wird Admin)
+create or replace function public.create_calendar(p_name text, p_color text) returns uuid
+language plpgsql security definer set search_path = '' as $$
+declare cid uuid;
+begin
+  if auth.uid() is null then raise exception 'Nicht angemeldet'; end if;
+  insert into public.calendars (name, color, created_by) values (p_name, p_color, auth.uid()) returning id into cid;
+  insert into public.members (calendar_id, user_id, role) values (cid, auth.uid(), 'admin');
+  return cid;
+end $$;
+
+-- Einladungslink: Infos vorab anzeigen
+create or replace function public.invite_info(p_token text) returns table (calendar_name text, inviter text, valid boolean)
+language sql stable security definer set search_path = '' as $$
+  select c.name, coalesce(p.name, ''), i.expires_at > now()
+  from public.invites i join public.calendars c on c.id = i.calendar_id
+  left join public.profiles p on p.id = i.created_by
+  where i.token = p_token
+$$;
+
+-- Einladungslink annehmen
+create or replace function public.accept_invite(p_token text) returns uuid
+language plpgsql security definer set search_path = '' as $$
+declare inv public.invites%rowtype;
+begin
+  if auth.uid() is null then raise exception 'Nicht angemeldet'; end if;
+  select * into inv from public.invites where token = p_token and expires_at > now();
+  if not found then raise exception 'Einladung ungültig oder abgelaufen'; end if;
+  if not exists (select 1 from public.members where calendar_id = inv.calendar_id and user_id = auth.uid()) then
+    insert into public.members (calendar_id, user_id, role) values (inv.calendar_id, auth.uid(), inv.role);
+    update public.invites set uses = uses + 1 where id = inv.id;
+    insert into public.activity (calendar_id, user_id, text) values (inv.calendar_id, auth.uid(), 'ist dem Kalender beigetreten');
+  end if;
+  return inv.calendar_id;
+end $$;
+
+-- Mitglied verlassen lassen, aber nie den letzten Admin entfernen
+create or replace function public.protect_last_admin() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if old.role = 'admin' and (tg_op = 'DELETE' or new.role <> 'admin')
+     and exists (select 1 from public.calendars where id = old.calendar_id)
+     and not exists (select 1 from public.members where calendar_id = old.calendar_id and role = 'admin' and user_id <> old.user_id) then
+    raise exception 'Ein Kalender braucht mindestens einen Admin';
+  end if;
+  return coalesce(new, old);
+end $$;
+drop trigger if exists members_last_admin on public.members;
+create trigger members_last_admin before update or delete on public.members
+  for each row execute function public.protect_last_admin();
+
+-- ---------- Zugriffsregeln (Row Level Security) ----------
+alter table public.profiles     enable row level security;
+alter table public.calendars    enable row level security;
+alter table public.members      enable row level security;
+alter table public.invites      enable row level security;
+alter table public.events       enable row level security;
+alter table public.comments     enable row level security;
+alter table public.notes        enable row level security;
+alter table public.lists        enable row level security;
+alter table public.list_items   enable row level security;
+alter table public.polls        enable row level security;
+alter table public.poll_options enable row level security;
+alter table public.poll_votes   enable row level security;
+alter table public.activity     enable row level security;
+
+drop policy if exists p_sel on public.profiles;
+create policy p_sel on public.profiles for select to authenticated using (public.shares_calendar(id));
+drop policy if exists p_upd on public.profiles;
+create policy p_upd on public.profiles for update to authenticated using (id = auth.uid()) with check (id = auth.uid());
+
+drop policy if exists c_sel on public.calendars;
+create policy c_sel on public.calendars for select to authenticated using (public.is_member(id));
+drop policy if exists c_upd on public.calendars;
+create policy c_upd on public.calendars for update to authenticated using (public.is_admin(id)) with check (public.is_admin(id));
+drop policy if exists c_del on public.calendars;
+create policy c_del on public.calendars for delete to authenticated using (public.is_admin(id));
+
+drop policy if exists m_sel on public.members;
+create policy m_sel on public.members for select to authenticated using (public.is_member(calendar_id));
+drop policy if exists m_upd on public.members;
+create policy m_upd on public.members for update to authenticated
+  using (public.is_admin(calendar_id) and user_id <> auth.uid()) with check (public.is_admin(calendar_id));
+drop policy if exists m_del on public.members;
+create policy m_del on public.members for delete to authenticated
+  using (public.is_admin(calendar_id) or user_id = auth.uid());
+
+drop policy if exists i_all on public.invites;
+create policy i_all on public.invites for all to authenticated
+  using (public.is_admin(calendar_id)) with check (public.is_admin(calendar_id));
+
+drop policy if exists e_sel on public.events;
+create policy e_sel on public.events for select to authenticated using (public.is_member(calendar_id));
+drop policy if exists e_ins on public.events;
+create policy e_ins on public.events for insert to authenticated with check (public.can_write(calendar_id));
+drop policy if exists e_upd on public.events;
+create policy e_upd on public.events for update to authenticated using (public.can_write(calendar_id)) with check (public.can_write(calendar_id));
+drop policy if exists e_del on public.events;
+create policy e_del on public.events for delete to authenticated using (public.can_write(calendar_id));
+
+drop policy if exists co_sel on public.comments;
+create policy co_sel on public.comments for select to authenticated using (public.is_member(public.event_cal(event_id)));
+drop policy if exists co_ins on public.comments;
+create policy co_ins on public.comments for insert to authenticated with check (user_id = auth.uid() and public.is_member(public.event_cal(event_id)));
+drop policy if exists co_del on public.comments;
+create policy co_del on public.comments for delete to authenticated using (user_id = auth.uid() or public.is_admin(public.event_cal(event_id)));
+
+drop policy if exists n_sel on public.notes;
+create policy n_sel on public.notes for select to authenticated using (public.is_member(calendar_id));
+drop policy if exists n_ins on public.notes;
+create policy n_ins on public.notes for insert to authenticated with check (public.can_write(calendar_id));
+drop policy if exists n_upd on public.notes;
+create policy n_upd on public.notes for update to authenticated using (public.can_write(calendar_id)) with check (public.can_write(calendar_id));
+drop policy if exists n_del on public.notes;
+create policy n_del on public.notes for delete to authenticated using (public.can_write(calendar_id));
+
+drop policy if exists l_sel on public.lists;
+create policy l_sel on public.lists for select to authenticated using (public.is_member(calendar_id));
+drop policy if exists l_ins on public.lists;
+create policy l_ins on public.lists for insert to authenticated with check (public.can_write(calendar_id));
+drop policy if exists l_upd on public.lists;
+create policy l_upd on public.lists for update to authenticated using (public.can_write(calendar_id)) with check (public.can_write(calendar_id));
+drop policy if exists l_del on public.lists;
+create policy l_del on public.lists for delete to authenticated using (public.is_admin(calendar_id));
+
+drop policy if exists li_sel on public.list_items;
+create policy li_sel on public.list_items for select to authenticated using (public.is_member(public.list_cal(list_id)));
+drop policy if exists li_ins on public.list_items;
+create policy li_ins on public.list_items for insert to authenticated with check (public.can_write(public.list_cal(list_id)));
+drop policy if exists li_upd on public.list_items;
+create policy li_upd on public.list_items for update to authenticated using (public.can_write(public.list_cal(list_id))) with check (public.can_write(public.list_cal(list_id)));
+drop policy if exists li_del on public.list_items;
+create policy li_del on public.list_items for delete to authenticated using (public.can_write(public.list_cal(list_id)));
+
+drop policy if exists po_sel on public.polls;
+create policy po_sel on public.polls for select to authenticated using (public.is_member(calendar_id));
+drop policy if exists po_ins on public.polls;
+create policy po_ins on public.polls for insert to authenticated with check (public.can_write(calendar_id) and created_by = auth.uid());
+drop policy if exists po_upd on public.polls;
+create policy po_upd on public.polls for update to authenticated
+  using (public.is_admin(calendar_id) or (created_by = auth.uid() and public.can_write(calendar_id)))
+  with check (public.can_write(calendar_id));
+drop policy if exists po_del on public.polls;
+create policy po_del on public.polls for delete to authenticated
+  using (public.is_admin(calendar_id) or (created_by = auth.uid() and public.can_write(calendar_id)));
+
+drop policy if exists op_sel on public.poll_options;
+create policy op_sel on public.poll_options for select to authenticated using (public.is_member(public.poll_cal(poll_id)));
+drop policy if exists op_ins on public.poll_options;
+create policy op_ins on public.poll_options for insert to authenticated with check (public.can_write(public.poll_cal(poll_id)));
+
+drop policy if exists v_sel on public.poll_votes;
+create policy v_sel on public.poll_votes for select to authenticated using (public.is_member(public.option_cal(option_id)));
+drop policy if exists v_ins on public.poll_votes;
+create policy v_ins on public.poll_votes for insert to authenticated with check (user_id = auth.uid() and public.can_write(public.option_cal(option_id)));
+drop policy if exists v_del on public.poll_votes;
+create policy v_del on public.poll_votes for delete to authenticated using (user_id = auth.uid());
+
+drop policy if exists a_sel on public.activity;
+create policy a_sel on public.activity for select to authenticated using (public.is_member(calendar_id));
+drop policy if exists a_ins on public.activity;
+create policy a_ins on public.activity for insert to authenticated with check (user_id = auth.uid() and public.is_member(calendar_id));
+
+-- ---------- Rechte für die App (nur angemeldete Personen) ----------
+revoke all on all tables in schema public from anon;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
+revoke execute on all functions in schema public from public, anon;
+grant execute on function public.create_calendar(text, text), public.invite_info(text), public.accept_invite(text),
+  public.my_role(uuid), public.is_member(uuid), public.can_write(uuid), public.is_admin(uuid), public.shares_calendar(uuid),
+  public.event_cal(uuid), public.list_cal(uuid), public.poll_cal(uuid), public.option_cal(uuid) to authenticated;
+
+-- ---------- Live-Aktualisierung ----------
+do $$
+declare t text;
+begin
+  foreach t in array array['calendars','members','events','comments','notes','lists','list_items','polls','poll_options','poll_votes','activity','profiles'] loop
+    if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t) then
+      execute format('alter publication supabase_realtime add table public.%I', t);
+    end if;
+  end loop;
+end $$;
+
+-- ---------- Fotos (privater Speicher, max. 3 MB pro Bild) ----------
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('photos', 'photos', false, 3145728, array['image/jpeg','image/png','image/webp'])
+on conflict (id) do nothing;
+
+drop policy if exists "photos read" on storage.objects;
+create policy "photos read" on storage.objects for select to authenticated
+  using (bucket_id = 'photos' and public.is_member(((storage.foldername(name))[1])::uuid));
+drop policy if exists "photos write" on storage.objects;
+create policy "photos write" on storage.objects for insert to authenticated
+  with check (bucket_id = 'photos' and public.can_write(((storage.foldername(name))[1])::uuid));
+drop policy if exists "photos delete" on storage.objects;
+create policy "photos delete" on storage.objects for delete to authenticated
+  using (bucket_id = 'photos' and public.can_write(((storage.foldername(name))[1])::uuid));
+
+-- Fertig!

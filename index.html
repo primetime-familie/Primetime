@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Primetime</title>
+<meta name="description" content="Primetime – der gemeinsame Kalender für Familie und Freunde.">
+<meta name="theme-color" content="#e2f4f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#16201f" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Primetime">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preload" href="fonts/plus-jakarta-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="boot" class="spin">Primetime wird geladen …</div>
+
+<section id="auth" class="auth" hidden></section>
+
+<div class="app" id="app" hidden>
+<aside class="side" aria-label="Seitenleiste">
+  <a class="logo" href="#kalender"><span class="mark"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/></svg></span>Primetime</a>
+  <button class="pri newbtn"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Neuer Termin</button>
+  <nav id="nav" aria-label="Bereiche"></nav>
+  <h4>Meine Kalender</h4>
+  <div id="sideCals"></div>
+</aside>
+<div>
+  <div class="top">
+    <a class="logo" href="#kalender" aria-label="Primetime"><span class="mark"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/></svg></span></a>
+    <div class="search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="q" type="search" placeholder="Termine suchen" aria-label="Termine suchen"></div>
+    <div class="grow"></div>
+    <span class="sync" id="sync" title="Verbindungsstatus"><i></i><span>Live</span></span>
+    <button class="me" id="meBtn" title="Dein Profil"></button>
+  </div>
+  <main class="main">
+    <div class="calrow" id="cals"></div>
+    <div id="view"></div>
+    <footer>Primetime · Eure Daten liegen auf Servern in Frankfurt (EU) und werden verschlüsselt übertragen.</footer>
+  </main>
+</div>
+</div>
+<nav class="tabbar" id="tabbar" aria-label="Bereiche" hidden></nav>
+<button class="pri fab" id="fab" aria-label="Neuer Termin" hidden><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+
+<dialog id="dlg"></dialog>
+<div id="toast" role="status"><span id="tmsg"></span><button id="tbtn" hidden>Rückgängig</button></div>
+<input type="file" id="icsFile" accept=".ics,text/calendar" hidden>
+<input type="file" id="photoFile" accept="image/*" multiple hidden>
+
+<script src="config.js"></script>
+<script src="vendor/supabase-2.119.2.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
