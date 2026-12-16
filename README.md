@@ -4,7 +4,7 @@ Der gemeinsame Kalender für Familie und Freunde: Termine mit Adresse und Karte,
 Fotos, Kommentare, Listen, Abstimmungen und Aktivitäts-Feed. Läuft im Browser und lässt sich
 auf dem Handy wie eine App installieren.
 
-- **Kosten:** keine. Supabase (Free-Plan, Server in Frankfurt) und GitHub Pages.
+- **Kosten:** keine. Supabase (Free-Plan, Server in der EU, Irland) und GitHub Pages.
 - **Datenschutz:** Jede Person sieht nur die Kalender, in denen sie Mitglied ist. Das prüft
   die Datenbank selbst (Row Level Security). Schrift und Bibliotheken liegen in der App,
   es gibt keine Abrufe bei Google oder anderen Drittanbietern.

@@ -700,7 +700,7 @@ function showLogin() {
       <h1>${invited ? 'Du wurdest eingeladen' : 'Willkommen'}</h1>
       <p>${invited ? 'Melde dich mit deiner E-Mail-Adresse an, dann bist du sofort im gemeinsamen Kalender.' : 'Der gemeinsame Kalender für Familie und Freunde. Melde dich mit deiner E-Mail-Adresse an, ganz ohne Passwort.'}</p>
       <form id="lf"><label for="lf-e">E-Mail-Adresse</label><input id="lf-e" type="email" required autocomplete="email" inputmode="email" placeholder="name@beispiel.de" value="${esc(LS.get('email', ''))}"><button class="pri" id="lf-b">Anmeldecode senden</button></form>
-      <div class="privacy">${icon('lock')}<span>Deine Daten liegen auf Servern in Frankfurt (EU) und sind nur für die Personen sichtbar, die du einlädst.</span></div></div>`;
+      <div class="privacy">${icon('lock')}<span>Deine Daten liegen auf Servern in der EU (Irland) und sind nur für die Personen sichtbar, die du einlädst.</span></div></div>`;
     $('#lf').onsubmit = async ev => {
       ev.preventDefault(); const email = $('#lf-e').value.trim().toLowerCase(), b = $('#lf-b');
       b.disabled = true; b.textContent = 'Wird gesendet …';
