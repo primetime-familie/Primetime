@@ -117,7 +117,7 @@ async function refresh() {
 function setSync(ok) { const s = $('#sync'); s.classList.toggle('off', !ok); s.lastChild.textContent = ok ? 'Live' : 'Offline'; s.title = ok ? 'Mit allen Geräten verbunden' : 'Keine Verbindung – Änderungen werden nicht gespeichert'; }
 window.addEventListener('online', soon);
 window.addEventListener('offline', () => setSync(false));
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && started) soon(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && started) { soon(); if (U.tab === 'aktivitaet') clearPush(); } });
 
 /* ---------- Wiederholungen ---------- */
 function step(base, rec, i) {
@@ -630,6 +630,12 @@ function bindPolls() {
 }
 
 /* ---------- Aktivität ---------- */
+/* Beim Öffnen von „Neues“ alle Mitteilungen und die Zahl am App-Symbol entfernen */
+function clearPush() {
+  if (document.visibilityState !== 'visible') return;
+  try { navigator.clearAppBadge?.().catch(() => {}); } catch (x) {}
+  if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistration().then(r => r?.getNotifications()).then(ns => (ns || []).forEach(n => n.close())).catch(() => {});
+}
 function renderFeed() {
   const a = S.activity.filter(x => shown(x.cal)).slice(0, 80);
   return `<div class="bar"><h2>Was ist neu?</h2></div><div class="feed" style="max-width:720px">${a.map(x => `<div class="item">${av(x.uid)}<div style="flex:1"><div><b>${esc(user(x.uid).name)}</b> ${esc(x.text)}</div><div class="s">${esc(cal(x.cal)?.name || '')} · ${ago(x.ts)}</div></div></div>`).join('') || '<p class="empty">Noch keine Aktivität.</p>'}</div>`;
@@ -805,7 +811,7 @@ function renderView() {
   else if (U.tab === 'listen') { v.innerHTML = renderLists(); bindLists(); }
   else if (U.tab === 'notizen') { v.innerHTML = renderNotes(); bindNotes(); }
   else if (U.tab === 'umfragen') { v.innerHTML = renderPolls(); bindPolls(); }
-  else if (U.tab === 'aktivitaet') v.innerHTML = renderFeed();
+  else if (U.tab === 'aktivitaet') { v.innerHTML = renderFeed(); clearPush(); }
   else { v.innerHTML = renderGroups(); bindGroups(); }
 }
 function render() {
