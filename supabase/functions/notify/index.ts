@@ -10,7 +10,12 @@ type Msg = {title: string; body: string; ev?: string; d?: string; tag: string};
 
 const env = (k: string) => Deno.env.get(k) ?? '';
 webpush.setVapidDetails(env('VAPID_SUBJECT'), env('VAPID_PUBLIC_KEY'), env('VAPID_PRIVATE_KEY'));
-const db = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), {auth: {persistSession: false}});
+// Neuer Schlüssel (sb_secret_…) bevorzugt, sonst der alte service_role-Schlüssel
+function serverKey(): string {
+  try { const k = JSON.parse(env('SUPABASE_SECRET_KEYS') || '{}'); const v = k.default || Object.values(k)[0]; if (typeof v === 'string' && v) return v; } catch (_) { /* ignorieren */ }
+  return env('SUPABASE_SERVICE_ROLE_KEY');
+}
+const db = createClient(env('SUPABASE_URL'), serverKey(), {auth: {persistSession: false, autoRefreshToken: false}});
 
 const fD = new Intl.DateTimeFormat('de-DE', {weekday: 'short', day: 'numeric', month: 'numeric', timeZone: 'UTC'});
 const day = (s: string) => fD.format(new Date(s + 'T12:00:00Z')).replace(',', '');
@@ -49,11 +54,12 @@ Deno.serve(async (req) => {
     byCal.set(cid, [...(byCal.get(cid) || []), r]);
   }
   const cids = [...byCal.keys()];
-  const [{data: cals}, {data: mem}, {data: actor}] = await Promise.all([
+  const [{data: cals, error: e1}, {data: mem, error: e2}, {data: actor}] = await Promise.all([
     db.from('calendars').select('id,name').in('id', cids),
     db.from('members').select('calendar_id,user_id').in('calendar_id', cids),
     db.from('profiles').select('name').eq('id', p.actor).maybeSingle(),
   ]);
+  if (e1 || e2) { console.error('db', e1?.message, e2?.message); return new Response('db-fehler: ' + (e1?.message || e2?.message), {status: 500}); }
   const who = actor?.name || 'Jemand';
   const perUser = new Map<string, Msg[]>();
   for (const c of cals || []) {

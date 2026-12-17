@@ -517,5 +517,9 @@ create trigger events_notify_del after delete on public.events
 
 revoke execute on function public.storage_used(), public.save_push(text, text, text), public.notify_events() from public, anon;
 grant execute on function public.storage_used(), public.save_push(text, text, text) to authenticated;
+-- Die Server-Funktion "notify" liest nur, wer benachrichtigt werden soll
+grant usage on schema public to service_role;
+grant select on public.calendars, public.members, public.profiles, public.push_subs to service_role;
+grant delete on public.push_subs to service_role;
 
 -- Fertig!
