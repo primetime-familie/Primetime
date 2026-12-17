@@ -1,5 +1,5 @@
 /* Primetime Service Worker: App offline verfügbar machen */
-const CACHE = 'primetime-v3';
+const CACHE = 'primetime-v4';
 const ASSETS = ['./', 'index.html', 'styles.css', 'app.js', 'config.js', 'manifest.webmanifest', 'vendor/supabase-2.119.2.js',
   'fonts/plus-jakarta-sans-latin-wght-normal.woff2', 'fonts/plus-jakarta-sans-latin-ext-wght-normal.woff2',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/badge-96.png'];
@@ -29,4 +29,10 @@ self.addEventListener('notificationclick', e => {
     if (c) { if (d.ev) c.postMessage({ev: d.ev, d: d.d}); return c.focus(); }
     return self.clients.openWindow(url);
   }));
+});
+/* App meldet „Neues“ geöffnet: alle Mitteilungen und die Zahl am Symbol entfernen */
+self.addEventListener('message', e => {
+  if (!e.data || !e.data.clear) return;
+  e.waitUntil(self.registration.getNotifications().then(ns => ns.forEach(n => n.close()))
+    .catch(() => {}));
 });

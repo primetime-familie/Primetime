@@ -176,6 +176,7 @@ function renderTop() {
   $('#sideCals').innerHTML = `<button class="cal ${active === 'all' ? 'on' : ''}" data-cal="all"><span class="dot" style="background:var(--tod)"></span>Alle Kalender</button>` + cs.map(c => `<button class="cal ${active === c.id ? 'on' : ''}" data-cal="${esc(c.id)}"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}<span class="tag">${ROLES[role(c.id)]}</span></button>`).join('') + `<button class="cal" data-newcal>+ Neuer Kalender</button>`;
   document.querySelectorAll('.newbtn,#fab').forEach(b => b.hidden = !anyEdit());
 }
+for (const el of [$('#nav'), $('#tabbar')]) el.addEventListener('click', ev => { if (ev.target.closest('a[href="#aktivitaet"]')) setTimeout(clearPush, 50); });
 for (const el of [$('#cals'), $('#sideCals')]) el.addEventListener('click', ev => {
   const b = ev.target.closest('[data-cal]'); if (b) { active = b.dataset.cal; LS.set('active', active); render(); return; }
   if (ev.target.closest('[data-newcal]')) calDialog();
@@ -632,9 +633,11 @@ function bindPolls() {
 /* ---------- Aktivität ---------- */
 /* Beim Öffnen von „Neues“ alle Mitteilungen und die Zahl am App-Symbol entfernen */
 function clearPush() {
-  if (document.visibilityState !== 'visible') return;
+  if (document.visibilityState !== 'visible' || !('serviceWorker' in navigator)) return;
   try { navigator.clearAppBadge?.().catch(() => {}); } catch (x) {}
-  if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistration().then(r => r?.getNotifications()).then(ns => (ns || []).forEach(n => n.close())).catch(() => {});
+  const wipe = r => r && r.getNotifications().then(ns => ns.forEach(n => n.close())).catch(() => {});
+  navigator.serviceWorker.getRegistration().then(wipe).catch(() => {});
+  navigator.serviceWorker.ready.then(r => { (r.active || navigator.serviceWorker.controller)?.postMessage({clear: true}); wipe(r); }).catch(() => {});
 }
 function renderFeed() {
   const a = S.activity.filter(x => shown(x.cal)).slice(0, 80);
