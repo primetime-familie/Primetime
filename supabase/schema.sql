@@ -390,4 +390,132 @@ drop policy if exists "photos delete" on storage.objects;
 create policy "photos delete" on storage.objects for delete to authenticated
   using (bucket_id = 'photos' and public.can_write(((storage.foldername(name))[1])::uuid));
 
+-- =====================================================================
+-- Version 2: Dokumente an Terminen, Speicherplatz, Push-Benachrichtigungen
+-- (kann auch nachträglich auf eine bestehende Datenbank angewendet werden)
+-- =====================================================================
+
+-- ---------- Dokumente an Terminen ----------
+alter table public.events add column if not exists docs jsonb not null default '[]'::jsonb;
+alter table public.events drop constraint if exists events_docs_array;
+alter table public.events add constraint events_docs_array check (jsonb_typeof(docs) = 'array' and jsonb_array_length(docs) <= 30);
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('docs', 'docs', false, 10485760, array[
+  'application/pdf', 'text/plain', 'text/calendar',
+  'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.ms-powerpoint', 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'application/vnd.oasis.opendocument.text', 'application/vnd.oasis.opendocument.spreadsheet'])
+on conflict (id) do update set file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "docs read" on storage.objects;
+create policy "docs read" on storage.objects for select to authenticated
+  using (bucket_id = 'docs' and public.is_member(((storage.foldername(name))[1])::uuid));
+drop policy if exists "docs write" on storage.objects;
+create policy "docs write" on storage.objects for insert to authenticated
+  with check (bucket_id = 'docs' and public.can_write(((storage.foldername(name))[1])::uuid));
+drop policy if exists "docs delete" on storage.objects;
+create policy "docs delete" on storage.objects for delete to authenticated
+  using (bucket_id = 'docs' and public.can_write(((storage.foldername(name))[1])::uuid));
+
+-- Belegter Speicher (Fotos + Dokumente) für die Anzeige in den Einstellungen
+create or replace function public.storage_used() returns bigint
+language sql stable security definer set search_path = '' as $$
+  select coalesce(sum((metadata->>'size')::bigint), 0)::bigint from storage.objects
+$$;
+
+-- ---------- Push-Benachrichtigungen ----------
+-- Kalender, für die jemand keine Benachrichtigungen möchte
+alter table public.profiles add column if not exists notify_off uuid[] not null default '{}';
+
+-- Ein Eintrag pro Gerät, das Benachrichtigungen erlaubt hat
+create table if not exists public.push_subs (
+  endpoint    text primary key check (char_length(endpoint) <= 1000 and endpoint like 'https://%'),
+  user_id     uuid not null references auth.users on delete cascade default auth.uid(),
+  p256dh      text not null check (char_length(p256dh) <= 200),
+  auth        text not null check (char_length(auth) <= 100),
+  created_at  timestamptz not null default now()
+);
+alter table public.push_subs enable row level security;
+drop policy if exists ps_sel on public.push_subs;
+create policy ps_sel on public.push_subs for select to authenticated using (user_id = auth.uid());
+drop policy if exists ps_del on public.push_subs;
+create policy ps_del on public.push_subs for delete to authenticated using (user_id = auth.uid());
+revoke all on public.push_subs from anon, authenticated;
+grant select, delete on public.push_subs to authenticated;
+
+-- Gerät anmelden (ersetzt einen alten Eintrag desselben Geräts, z. B. nach Personenwechsel)
+create or replace function public.save_push(p_endpoint text, p_p256dh text, p_auth text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then raise exception 'Nicht angemeldet'; end if;
+  delete from public.push_subs where endpoint = p_endpoint;
+  insert into public.push_subs (endpoint, user_id, p256dh, auth) values (p_endpoint, auth.uid(), p_p256dh, p_auth);
+end $$;
+
+-- Bei neuen, geänderten und gelöschten Terminen die Server-Funktion "notify" anstoßen.
+-- Adresse und Passwort der Funktion liegen verschlüsselt im Supabase Vault
+-- (Namen: pt_notify_url, pt_hook_secret). Ohne diese Einträge passiert nichts.
+create extension if not exists pg_net with schema extensions;
+
+create or replace function public.notify_events() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare
+  actor uuid := auth.uid();
+  url text; sec text; rows jsonb; total int;
+begin
+  if actor is null then return null; end if;          -- z. B. Import durch den Betreiber: keine Benachrichtigung
+  select decrypted_secret into url from vault.decrypted_secrets where name = 'pt_notify_url';
+  select decrypted_secret into sec from vault.decrypted_secrets where name = 'pt_hook_secret';
+  if url is null or sec is null then return null; end if;
+
+  if tg_op = 'INSERT' then
+    select count(*) into total from new_rows;
+    select jsonb_agg(jsonb_build_object('n', to_jsonb(n) - 'description' - 'photos' - 'docs' - 'people'))
+      into rows from (select * from new_rows order by start_date limit 40) n;
+  elsif tg_op = 'DELETE' then
+    select count(*) into total from old_rows;
+    select jsonb_agg(jsonb_build_object('o', to_jsonb(o) - 'description' - 'photos' - 'docs' - 'people'))
+      into rows from (select * from old_rows order by start_date limit 40) o;
+  else
+    -- Nur wichtige Änderungen melden (nicht z. B. „Ich bin dabei“ oder neue Fotos)
+    select count(*), jsonb_agg(x) into total, rows from (
+      select jsonb_build_object('n', to_jsonb(n) - 'description' - 'photos' - 'docs' - 'people',
+                                'o', to_jsonb(o) - 'description' - 'photos' - 'docs' - 'people') x
+      from new_rows n join old_rows o on o.id = n.id
+      where n.title is distinct from o.title or n.start_date is distinct from o.start_date
+         or n.end_date is distinct from o.end_date or n.start_time is distinct from o.start_time
+         or n.end_time is distinct from o.end_time or n.all_day is distinct from o.all_day
+         or n.location is distinct from o.location or n.address is distinct from o.address
+         or n.rec is distinct from o.rec or n.until is distinct from o.until
+         or n.calendar_id is distinct from o.calendar_id
+         or cardinality(n.exdates) > cardinality(o.exdates)
+      limit 40) s;
+  end if;
+  if rows is null then return null; end if;
+
+  perform net.http_post(
+    url := url,
+    body := jsonb_build_object('op', tg_op, 'actor', actor, 'total', total, 'rows', rows),
+    headers := jsonb_build_object('Content-Type', 'application/json', 'x-pt-secret', sec),
+    timeout_milliseconds := 8000);
+  return null;
+exception when others then
+  return null;  -- Benachrichtigungen dürfen das Speichern nie verhindern
+end $$;
+
+drop trigger if exists events_notify_ins on public.events;
+create trigger events_notify_ins after insert on public.events
+  referencing new table as new_rows for each statement execute function public.notify_events();
+drop trigger if exists events_notify_upd on public.events;
+create trigger events_notify_upd after update on public.events
+  referencing old table as old_rows new table as new_rows for each statement execute function public.notify_events();
+drop trigger if exists events_notify_del on public.events;
+create trigger events_notify_del after delete on public.events
+  referencing old table as old_rows for each statement execute function public.notify_events();
+
+revoke execute on function public.storage_used(), public.save_push(text, text, text), public.notify_events() from public, anon;
+grant execute on function public.storage_used(), public.save_push(text, text, text) to authenticated;
+
 -- Fertig!

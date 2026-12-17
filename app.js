@@ -84,8 +84,8 @@ async function run(p, ok) {
 const act = (cid, text) => sb.from('activity').insert({calendar_id: cid, text: text.slice(0, 290)}).then(() => {}, () => {});
 
 /* ---------- Daten ---------- */
-const rowToEv = r => ({id: r.id, cal: r.calendar_id, title: r.title, start: r.start_date, end: r.end_date || '', allDay: r.all_day, startT: r.start_time, endT: r.end_time, loc: r.location, addr: r.address, desc: r.description, color: r.color, people: r.people || [], rec: r.rec, until: r.until || '', ex: r.exdates || [], remind: r.remind, photos: r.photos || [], comments: [], by: r.created_by, ts: Date.parse(r.created_at)});
-const evToRow = e => ({calendar_id: e.cal, title: e.title, start_date: e.start, end_date: e.end || null, all_day: !!e.allDay, start_time: e.startT || '', end_time: e.endT || '', location: e.loc || '', address: e.addr || '', description: e.desc || '', color: e.color || '', people: e.people || [], rec: e.rec || 'none', until: e.until || null, exdates: e.ex || [], remind: e.remind || '', photos: e.photos || []});
+const rowToEv = r => ({id: r.id, cal: r.calendar_id, title: r.title, start: r.start_date, end: r.end_date || '', allDay: r.all_day, startT: r.start_time, endT: r.end_time, loc: r.location, addr: r.address, desc: r.description, color: r.color, people: r.people || [], rec: r.rec, until: r.until || '', ex: r.exdates || [], remind: r.remind, photos: r.photos || [], docs: Array.isArray(r.docs) ? r.docs : [], comments: [], by: r.created_by, ts: Date.parse(r.created_at)});
+const evToRow = e => ({calendar_id: e.cal, title: e.title, start_date: e.start, end_date: e.end || null, all_day: !!e.allDay, start_time: e.startT || '', end_time: e.endT || '', location: e.loc || '', address: e.addr || '', description: e.desc || '', color: e.color || '', people: e.people || [], rec: e.rec || 'none', until: e.until || null, exdates: e.ex || [], remind: e.remind || '', photos: e.photos || [], docs: e.docs || []});
 
 async function load() {
   const q = t => sb.from(t).select('*');
@@ -93,7 +93,7 @@ async function load() {
   const bad = res.find(r => r.error); if (bad) throw bad.error;
   const [pr, ca, me, ev, co, no, li, it, po, op, vo, ac] = res.map(r => r.data || []);
   const N = empty(); N.me = S.me;
-  N.users = pr.map(p => ({id: p.id, name: p.name || 'Ohne Namen', color: p.color, bl: p.bl}));
+  N.users = pr.map(p => ({id: p.id, name: p.name || 'Ohne Namen', color: p.color, bl: p.bl, off: p.notify_off || []}));
   N.bl = pr.find(p => p.id === S.me)?.bl || '';
   N.calendars = ca.map(c => ({id: c.id, name: c.name, color: c.color, members: me.filter(m => m.calendar_id === c.id).sort((a, b) => a.joined_at.localeCompare(b.joined_at)).map(m => ({uid: m.user_id, role: m.role}))}));
   N.events = ev.map(rowToEv);
@@ -164,7 +164,7 @@ const hol = d => holidays(+d.slice(0, 4))[d];
 const TABS = [['kalender','Kalender'],['listen','Listen'],['notizen','Notizen'],['umfragen','Abstimmungen'],['aktivitaet','Aktivität'],['gruppen','Gruppen & Einstellungen']];
 const IC = {kalender:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>',listen:'<path d="M10 6h10M10 12h10M10 18h10"/><path d="M4 6l1.2 1.2L7.5 5M4 12l1.2 1.2L7.5 11M4 18l1.2 1.2L7.5 17"/>',notizen:'<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>',umfragen:'<path d="M5 20V11M12 20V4M19 20v-6"/>',aktivitaet:'<path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21a2 2 0 0 0 4 0"/>',gruppen:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.6a5 5 0 0 1 5.5 5.4"/>',clock:'<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',lock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'};
 const icon = k => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>`;
-const LOGO = '<span class="mark"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/></svg></span>';
+const LOGO = '<img class="mark" src="icons/icon.svg" alt="">';
 const SHORT = {kalender:'Kalender',listen:'Listen',notizen:'Notizen',umfragen:'Umfragen',aktivitaet:'Neues',gruppen:'Gruppen'};
 
 function renderTop() {
@@ -295,19 +295,42 @@ function shrink(file) {
   });
 }
 
+/* ---------- Dokumente ---------- */
+const DOC_MAX = 10 * 1024 * 1024;
+const DOC_TYPES = {pdf: 'application/pdf', txt: 'text/plain', ics: 'text/calendar', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ppt: 'application/vnd.ms-powerpoint', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', odt: 'application/vnd.oasis.opendocument.text', ods: 'application/vnd.oasis.opendocument.spreadsheet'};
+const DOC_ACCEPT = Object.keys(DOC_TYPES).map(x => '.' + x).join(',');
+const extOf = n => (String(n).match(/\.([a-z0-9]+)$/i) || [])[1]?.toLowerCase() || '';
+const docKind = n => ({pdf: ['PDF', '#e5484d'], doc: ['DOC', '#2f6fdb'], docx: ['DOC', '#2f6fdb'], odt: ['DOC', '#2f6fdb'], xls: ['XLS', '#1f9d55'], xlsx: ['XLS', '#1f9d55'], ods: ['XLS', '#1f9d55'], ppt: ['PPT', '#e8590c'], pptx: ['PPT', '#e8590c'], txt: ['TXT', '#6b7280'], ics: ['ICS', '#2a9d8f']}[extOf(n)] || ['DATEI', '#6b7280']);
+const docIcon = n => { const [t, c] = docKind(n); return `<span class="dic" style="background:${c}">${t}</span>`; };
+const fSize = b => b < 1024 * 1024 ? Math.max(1, Math.round(b / 1024)) + ' KB' : (b / 1024 / 1024).toFixed(1).replace('.', ',') + ' MB';
+const safeName = n => (String(n).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss').replace(/[^\w.-]+/g, '_').replace(/_+/g, '_').slice(-80)) || 'dokument';
+async function docUrls(docs) {
+  if (!docs.length) return [];
+  const {data} = await sb.storage.from('docs').createSignedUrls(docs.map(d => d.path), 3600);
+  return docs.map(d => (data || []).find(x => x.path === d.path)?.signedUrl || '');
+}
+const mayRemoveDoc = (d, cid) => !d.path || d.by === S.me || isAdmin(cid);
+async function removeFiles(cid) {
+  for (const bucket of ['photos', 'docs']) {
+    const {data: objs} = await sb.storage.from(bucket).list(cid, {limit: 1000});
+    for (const f of objs || []) { const {data: files} = await sb.storage.from(bucket).list(`${cid}/${f.name}`, {limit: 1000}); if (files?.length) await sb.storage.from(bucket).remove(files.map(x => `${cid}/${f.name}/${x.name}`)); }
+  }
+}
+
 /* ---------- Termin anlegen / bearbeiten ---------- */
-let pendingPhotos = [];
+let pendingPhotos = [], pendingDocs = [];
 function eventForm(e, date) {
   const edit = !!e;
   const cs = myCals().filter(c => canEdit(c.id));
   if (!cs.length) { toast('Du hast in keinem Kalender Schreibrechte.'); return; }
-  e = e || {cal: (active !== 'all' && canEdit(active)) ? active : cs[0].id, title: '', start: date || today(), end: '', startT: '', endT: '', allDay: false, loc: '', addr: '', desc: '', color: '', people: [S.me], rec: 'none', until: '', remind: '', photos: []};
+  e = e || {cal: (active !== 'all' && canEdit(active)) ? active : cs[0].id, title: '', start: date || today(), end: '', startT: '', endT: '', allDay: false, loc: '', addr: '', desc: '', color: '', people: [S.me], rec: 'none', until: '', remind: '', photos: [], docs: []};
+  pendingDocs = (e.docs || []).map(d => ({...d}));
   pendingPhotos = (e.photos || []).map(p => ({path: p}));
-  const lockCal = edit && e.photos.length > 0;
+  const lockCal = edit && (e.photos.length > 0 || (e.docs || []).length > 0);
   const mem = cid => cal(cid).members.map(m => `<label><input type="checkbox" name="pp" value="${esc(m.uid)}" ${e.people.includes(m.uid) ? 'checked' : ''}>${av(m.uid, 24)}${esc(user(m.uid).name)}</label>`).join('');
   openDlg(edit ? 'Termin bearbeiten' : 'Neuer Termin', `<form id="ef">
   <label for="f-title">Titel</label><input id="f-title" required maxlength="200" value="${esc(e.title)}" placeholder="z. B. Kino mit den Kindern">
-  <label for="f-cal">Kalender</label><select id="f-cal" ${lockCal ? 'disabled' : ''}>${cs.map(c => `<option value="${esc(c.id)}" ${c.id === e.cal ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>${lockCal ? '<p class="hint">Termine mit Fotos bleiben in ihrem Kalender.</p>' : ''}
+  <label for="f-cal">Kalender</label><select id="f-cal" ${lockCal ? 'disabled' : ''}>${cs.map(c => `<option value="${esc(c.id)}" ${c.id === e.cal ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>${lockCal ? '<p class="hint">Termine mit Fotos oder Dokumenten bleiben in ihrem Kalender.</p>' : ''}
   <div class="chk"><input type="checkbox" id="f-all" ${e.allDay ? 'checked' : ''}><label for="f-all" style="margin:0">Ganztägig</label></div>
   <div class="two"><div><label for="f-start">Beginn</label><input type="date" id="f-start" required value="${esc(e.start)}"></div><div class="tm"><label for="f-st">Uhrzeit</label><input type="time" id="f-st" value="${esc(e.startT)}"></div></div>
   <div class="two"><div><label for="f-end">Ende (Datum)</label><input type="date" id="f-end" value="${esc(e.end)}"></div><div class="tm"><label for="f-et">Uhrzeit</label><input type="time" id="f-et" value="${esc(e.endT)}"></div></div>
@@ -320,6 +343,7 @@ function eventForm(e, date) {
   <label for="f-rem">Erinnerung</label><select id="f-rem">${Object.entries(REM).map(([k, n]) => `<option value="${k}" ${k === (e.remind || '') ? 'selected' : ''}>${n}</option>`).join('')}</select>
   <label>Farbe</label><div class="sw"><input type="radio" name="col" id="col-x" value="" ${!e.color ? 'checked' : ''}><label for="col-x" title="Farbe des Kalenders" style="background:conic-gradient(${COLORS.join(',')})"></label>${COLORS.map((c, i) => `<input type="radio" name="col" id="col-${i}" value="${c}" ${e.color === c ? 'checked' : ''}><label for="col-${i}" style="background:${c}" title="${c}"></label>`).join('')}</div>
   <label>Fotos</label><div class="photos" id="f-ph"></div><button type="button" class="sec" id="addPh" style="margin-top:8px">+ Fotos hinzufügen</button>
+  <label>Dokumente</label><div id="f-docs"></div><button type="button" class="sec" id="addDoc" style="margin-top:8px">+ Dokument hinzufügen</button><p class="hint">PDF, Word, Excel, PowerPoint oder Text, bis 10 MB pro Datei.</p>
   </form>`, `<button class="sec" data-close>Abbrechen</button><button class="pri" id="saveEv">Speichern</button>`);
   const tm = () => dlg.querySelectorAll('.tm').forEach(x => x.style.visibility = $('#f-all').checked ? 'hidden' : 'visible'); tm();
   $('#f-all').onchange = tm;
@@ -332,6 +356,21 @@ function eventForm(e, date) {
     box.querySelectorAll('[data-rp]').forEach(b => b.onclick = () => { pendingPhotos.splice(+b.dataset.rp, 1); drawPh(); });
   };
   drawPh();
+  const drawDocs = () => {
+    const box = $('#f-docs'); if (!box) return;
+    box.innerHTML = pendingDocs.map((d, i) => `<div class="doc">${docIcon(d.name)}<span class="dn"><b>${esc(d.name)}</b><small>${fSize(d.size)}${d.file ? ' · wird beim Speichern hochgeladen' : ''}</small></span>${mayRemoveDoc(d, e.cal) ? `<button type="button" class="x" data-rd="${i}" aria-label="${esc(d.name)} entfernen">✕</button>` : ''}</div>`).join('');
+    box.querySelectorAll('[data-rd]').forEach(b => b.onclick = () => { pendingDocs.splice(+b.dataset.rd, 1); drawDocs(); });
+  };
+  drawDocs();
+  $('#addDoc').onclick = () => { const inp = $('#docFile'); inp.accept = DOC_ACCEPT; inp.onchange = ev => {
+    for (const f of ev.target.files) {
+      const type = DOC_TYPES[extOf(f.name)];
+      if (!type) { toast(`„${f.name}“: Dieses Dateiformat geht leider nicht.`); continue; }
+      if (f.size > DOC_MAX) { toast(`„${f.name}“ ist größer als 10 MB.`); continue; }
+      if (pendingDocs.length >= 30) { toast('Höchstens 30 Dokumente pro Termin.'); break; }
+      pendingDocs.push({name: f.name.slice(-120), size: f.size, type, file: f});
+    }
+    ev.target.value = ''; drawDocs(); }; inp.click(); };
   $('#addPh').onclick = () => { $('#photoFile').onchange = async ev => { for (const f of ev.target.files) { try { const blob = await shrink(f); pendingPhotos.push({blob, url: URL.createObjectURL(blob)}); } catch (x) { toast(x.message); } } ev.target.value = ''; drawPh(); }; $('#photoFile').click(); };
   $('#saveEv').onclick = async () => {
     const t = $('#f-title').value.trim(); if (!t) { $('#f-title').focus(); toast('Bitte einen Titel eingeben.'); return; }
@@ -346,12 +385,23 @@ function eventForm(e, date) {
       const {error} = await sb.storage.from('photos').upload(path, p.blob, {contentType: 'image/jpeg'});
       if (error) { toast('Foto-Upload fehlgeschlagen: ' + errMsg(error)); } else paths.push(path);
     }
-    const data = {title: t, cal: cid, allDay, start: st, end: en, startT: allDay ? '' : $('#f-st').value, endT: allDay ? '' : $('#f-et').value, rec: $('#f-rec').value, until: $('#f-until').value, loc: $('#f-loc').value.trim(), addr: $('#f-addr').value.trim(), desc: $('#f-desc').value.trim(), people: [...dlg.querySelectorAll('[name=pp]:checked')].map(i => i.value), remind: $('#f-rem').value, color: dlg.querySelector('[name=col]:checked')?.value || '', photos: paths, ex: edit ? e.ex : []};
+    const docs = [];
+    for (const d of pendingDocs) {
+      if (!d.file) { docs.push({path: d.path, name: d.name, size: d.size, type: d.type, by: d.by}); continue; }
+      btn.textContent = 'Lädt ' + d.name.slice(0, 20) + ' …';
+      const path = `${cid}/${id}/${uuid().slice(0, 8)}-${safeName(d.name)}`;
+      const {error} = await sb.storage.from('docs').upload(path, d.file, {contentType: d.type});
+      if (error) toast(`„${d.name}“ konnte nicht hochgeladen werden: ` + errMsg(error)); else docs.push({path, name: d.name, size: d.size, type: d.type, by: S.me});
+    }
+    btn.textContent = 'Speichert …';
+    const data = {title: t, cal: cid, allDay, start: st, end: en, startT: allDay ? '' : $('#f-st').value, endT: allDay ? '' : $('#f-et').value, rec: $('#f-rec').value, until: $('#f-until').value, loc: $('#f-loc').value.trim(), addr: $('#f-addr').value.trim(), desc: $('#f-desc').value.trim(), people: [...dlg.querySelectorAll('[name=pp]:checked')].map(i => i.value), remind: $('#f-rem').value, color: dlg.querySelector('[name=col]:checked')?.value || '', photos: paths, docs, ex: edit ? e.ex : []};
     const removed = edit ? (e.photos || []).filter(p => !paths.includes(p)) : [];
+    const removedDocs = edit ? (e.docs || []).filter(d => !docs.some(x => x.path === d.path)).map(d => d.path) : [];
     const ok = edit ? await run(sb.from('events').update(evToRow(data)).eq('id', id), 'Termin gespeichert')
                     : await run(sb.from('events').insert({id, ...evToRow(data)}), 'Termin angelegt');
     if (!ok) { btn.disabled = false; btn.textContent = 'Speichern'; return; }
     if (removed.length) sb.storage.from('photos').remove(removed);
+    if (removedDocs.length) sb.storage.from('docs').remove(removedDocs);
     act(cid, `hat „${t}“ ${edit ? 'geändert' : 'eingetragen'}`);
     if (edit) Object.assign(e, data); else { S.events.push({id, comments: [], by: S.me, ts: Date.now(), ...data}); U.sel = U.cur = st; }
     dlg.close(); render();
@@ -380,6 +430,7 @@ function showEvent(id, date, keep) {
   </div>
   ${ed && !e.people.includes(S.me) ? `<button class="sec" id="join">Ich bin dabei</button>` : ''}${ed && e.people.includes(S.me) ? `<button class="sec" id="leave">Doch nicht dabei</button>` : ''}
   ${e.desc ? `<h3 class="sec-h">Beschreibung</h3><p style="white-space:pre-wrap;margin:0">${esc(e.desc)}</p>` : ''}
+  ${(e.docs || []).length ? `<h3 class="sec-h">Dokumente (${e.docs.length})</h3><div id="evDocs">${e.docs.map(d => `<div class="doc">${docIcon(d.name)}<span class="dn"><b>${esc(d.name)}</b><small>${fSize(d.size)} · ${esc(user(d.by).name)}</small></span></div>`).join('')}</div>` : ''}
   ${e.photos.length ? `<h3 class="sec-h">Fotos</h3><div class="photos" id="evPh">${e.photos.map(() => '<div class="ph"></div>').join('')}</div>` : ''}
   <h3 class="sec-h">Notizen (${notes.length})</h3>
   ${notes.map(n => `<div class="note"><div class="t">${esc(n.title)}</div><div style="white-space:pre-wrap">${esc(n.text)}</div><small class="hint">${esc(user(n.uid).name)} · ${ago(n.ts)}</small>${ed ? ` <button class="x" data-unlink="${esc(n.id)}">Lösen</button>` : ''}</div>`).join('')}
@@ -394,6 +445,7 @@ function showEvent(id, date, keep) {
   <form class="row" id="cf"><input id="cmt" maxlength="2000" placeholder="Kommentar schreiben" aria-label="Kommentar" value="${esc(draft)}"><button class="pri">Senden</button></form>
   `, `<button class="sec" id="icsOne">Exportieren</button>${ed ? `<button class="dan" id="del">Löschen</button><button class="pri" id="edt">Bearbeiten</button>` : ''}`);
   if (e.photos.length) photoUrls(e.photos).then(urls => { const b = $('#evPh'); if (b) b.innerHTML = urls.map((u, i) => u ? `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Foto ${i + 1} zu ${esc(e.title)}"></a>` : '<div class="ph"></div>').join(''); });
+  if ((e.docs || []).length) docUrls(e.docs).then(urls => { const b = $('#evDocs'); if (b) b.innerHTML = e.docs.map((d, i) => `<a class="doc" ${urls[i] ? `href="${esc(urls[i])}" target="_blank" rel="noopener"` : ''}>${docIcon(d.name)}<span class="dn"><b>${esc(d.name)}</b><small>${fSize(d.size)} · ${esc(user(d.by).name)}</small></span><span class="open">Öffnen</span></a>`).join(''); });
   const upd = (patch, msg) => run(sb.from('events').update(patch).eq('id', e.id)).then(r => { if (r) { act(e.cal, msg); } });
   $('#cf').onsubmit = async ev => { ev.preventDefault(); const t = $('#cmt').value.trim(); if (!t) return; $('#cmt').value = ''; if (await run(sb.from('comments').insert({event_id: e.id, body: t}))) act(e.cal, `hat „${e.title}“ kommentiert`); };
   $('#join') && ($('#join').onclick = () => upd({people: [...e.people, S.me]}, `ist bei „${e.title}“ dabei`));
@@ -405,8 +457,8 @@ function showEvent(id, date, keep) {
   $('#edt') && ($('#edt').onclick = () => { openEv = null; eventForm(e); });
   $('#icsOne').onclick = () => download(e.title.replace(/[^\wäöüÄÖÜß -]/g, '').trim() + '.ics', ics([e]), 'text/calendar');
   $('#del') && ($('#del').onclick = () => {
-    const all = async () => { if (await run(sb.from('events').delete().eq('id', e.id), 'Termin gelöscht')) { act(e.cal, `hat „${e.title}“ gelöscht`); if (e.photos.length) sb.storage.from('photos').remove(e.photos); } };
-    if (!rec) { confirmDlg('Termin löschen?', `„${e.title}“ wird für alle gelöscht, mit Kommentaren und Fotos.`, 'Löschen', all); return; }
+    const all = async () => { if (await run(sb.from('events').delete().eq('id', e.id), 'Termin gelöscht')) { act(e.cal, `hat „${e.title}“ gelöscht`); if (e.photos.length) sb.storage.from('photos').remove(e.photos); if ((e.docs || []).length) sb.storage.from('docs').remove(e.docs.map(d => d.path)); } };
+    if (!rec) { confirmDlg('Termin löschen?', `„${e.title}“ wird für alle gelöscht, mit Kommentaren, Fotos und Dokumenten.`, 'Löschen', all); return; }
     openDlg('Wiederkehrenden Termin löschen', `<p>„${esc(e.title)}“ wiederholt sich. Was möchtest du löschen?</p>`, `<button class="sec" data-close>Abbrechen</button><button class="sec" id="d1">Nur am ${esc(fmt(date))}</button><button class="dan" id="dA">Ganze Serie</button>`);
     $('#d1').onclick = async () => { dlg.close(); if (await run(sb.from('events').update({exdates: [...(e.ex || []), date]}).eq('id', e.id), 'Termin entfernt')) act(e.cal, `hat „${e.title}“ am ${fmt(date)} abgesagt`); };
     $('#dA').onclick = async () => { dlg.close(); await all(); };
@@ -438,7 +490,7 @@ function parseIcs(txt, cid) {
   const dt = v => { const m = v.match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2}))?/); return m ? {d: `${m[1]}-${m[2]}-${m[3]}`, t: m[4] ? `${m[4]}:${m[5]}` : ''} : null; };
   const out = []; let cur = null;
   for (const ln of lines) {
-    if (ln === 'BEGIN:VEVENT') { cur = {cal: cid, title: '', start: '', end: '', startT: '', endT: '', allDay: false, loc: '', addr: '', desc: '', color: '', people: [], rec: 'none', until: '', ex: [], remind: '', photos: []}; continue; }
+    if (ln === 'BEGIN:VEVENT') { cur = {cal: cid, title: '', start: '', end: '', startT: '', endT: '', allDay: false, loc: '', addr: '', desc: '', color: '', people: [], rec: 'none', until: '', ex: [], remind: '', photos: [], docs: []}; continue; }
     if (ln === 'END:VEVENT') { if (cur && cur.start && cur.title) { if (cur.allDay && cur.end) cur.end = ymd(addDays(parse(cur.end), -1)); if (cur.end === cur.start || cur.end < cur.start) cur.end = ''; cur.title = cur.title.slice(0, 200); cur.loc = cur.loc.slice(0, 200); cur.desc = cur.desc.slice(0, 5000); out.push(cur); } cur = null; continue; }
     if (!cur) continue;
     const i = ln.indexOf(':'); if (i < 0) continue;
@@ -460,7 +512,7 @@ function renderLists() {
   <div class="grid2">${ls.map(l => { const ed = canEdit(l.cal), open = l.items.filter(i => !i.done).length; return `<div class="card"><h3><span class="dot" style="background:${esc(cal(l.cal).color)}"></span><span style="flex:1">${esc(l.name)}</span><span class="tag">${open} offen</span></h3>
    ${l.items.map(i => `<div class="li ${i.done ? 'done' : ''}"><input type="checkbox" id="i-${esc(i.id)}" data-l="${esc(l.id)}" data-i="${esc(i.id)}" ${i.done ? 'checked' : ''} ${ed ? '' : 'disabled'}><span><label for="i-${esc(i.id)}" style="display:inline;margin:0;font-weight:500;font-size:16px">${esc(i.text)}</label></span>${ed ? `<button class="x" data-di="${esc(i.id)}" data-l="${esc(l.id)}" aria-label="Eintrag löschen">✕</button>` : ''}</div>`).join('') || '<p class="empty">Noch leer.</p>'}
    ${ed ? `<form class="row" data-add="${esc(l.id)}"><input maxlength="300" placeholder="Neuer Eintrag" aria-label="Neuer Eintrag in ${esc(l.name)}"><button class="pri">+</button></form>
-   <div class="row"><button class="sec" data-clear="${esc(l.id)}">Erledigte entfernen</button>${isAdmin(l.cal) ? `<button class="dan" data-dl="${esc(l.id)}">Liste löschen</button>` : ''}</div>` : ''}</div>`; }).join('') || '<p class="empty">Noch keine Listen.</p>'}</div>`;
+   <div class="row"><button class="sec" data-clear="${esc(l.id)}">Erledigte entfernen</button><button class="sec" data-cl="${esc(l.id)}">Kopieren</button>${isAdmin(l.cal) ? `<button class="dan" data-dl="${esc(l.id)}">Liste löschen</button>` : ''}</div>` : ''}</div>`; }).join('') || '<p class="empty">Noch keine Listen.</p>'}</div>`;
 }
 function bindLists() {
   const v = $('#view'), L = id => S.lists.find(x => x.id === id);
@@ -469,11 +521,47 @@ function bindLists() {
   v.querySelectorAll('[data-add]').forEach(f => f.onsubmit = async ev => { ev.preventDefault(); const inp = f.querySelector('input'), t = inp.value.trim(); if (!t) return; const l = L(f.dataset.add); inp.value = ''; l.items.push({id: uuid(), text: t, done: false}); render(); setTimeout(() => $(`[data-add="${l.id}"] input`)?.focus(), 0); if (await run(sb.from('list_items').insert({list_id: l.id, text: t}))) act(l.cal, `hat „${t}“ zu „${l.name}“ hinzugefügt`); });
   v.querySelectorAll('[data-clear]').forEach(b => b.onclick = async () => { const l = L(b.dataset.clear), done = l.items.filter(i => i.done); if (!done.length) return; l.items = l.items.filter(i => !i.done); render(); if (await run(sb.from('list_items').delete().in('id', done.map(i => i.id)))) toast('Erledigte entfernt', () => run(sb.from('list_items').insert(done.map(i => ({id: i.id, list_id: l.id, text: i.text, done: true}))))); });
   v.querySelectorAll('[data-dl]').forEach(b => b.onclick = () => { const l = L(b.dataset.dl); confirmDlg('Liste löschen?', `„${l.name}“ wird mit allen Einträgen für alle gelöscht.`, 'Löschen', async () => { if (await run(sb.from('lists').delete().eq('id', l.id), 'Liste gelöscht')) act(l.cal, `hat die Liste „${l.name}“ gelöscht`); }); });
+  v.querySelectorAll('[data-cl]').forEach(b => b.onclick = () => copyList(L(b.dataset.cl)));
   $('#newList') && ($('#newList').onclick = () => {
     const cs = myCals().filter(c => canEdit(c.id));
     openDlg('Neue Liste', `<label for="nl-n">Name</label><input id="nl-n" maxlength="80" placeholder="z. B. Einkaufsliste, To-dos Umzug"><label for="nl-c">Kalender</label><select id="nl-c">${cs.map(c => `<option value="${esc(c.id)}" ${c.id === active ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>`, `<button class="sec" data-close>Abbrechen</button><button class="pri" id="nl-s">Anlegen</button>`);
     $('#nl-s').onclick = async () => { const n = $('#nl-n').value.trim(); if (!n) return; const cid = $('#nl-c').value; if (await run(sb.from('lists').insert({calendar_id: cid, name: n}), 'Liste angelegt')) { act(cid, `hat die Liste „${n}“ angelegt`); dlg.close(); } };
   });
+}
+
+function calSelect(id, sel) { return `<select id="${id}">${myCals().filter(c => canEdit(c.id)).map(c => `<option value="${esc(c.id)}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>`; }
+const copyName = (n, max) => { const x = n + ' (Kopie)'; return x.length <= max ? x : n.slice(0, max - 8) + ' (Kopie)'; };
+function copyList(l) {
+  const done = l.items.filter(i => i.done).length;
+  openDlg('Liste kopieren', `<p style="margin-top:0">Es entsteht eine neue Liste mit allen ${l.items.length} Einträgen.</p>
+  <label for="cl-n">Name der Kopie</label><input id="cl-n" maxlength="80" value="${esc(copyName(l.name, 80))}">
+  <label for="cl-c">In welchen Kalender?</label>${calSelect('cl-c', l.cal)}
+  ${done ? `<div class="chk"><input type="checkbox" id="cl-r" checked><label for="cl-r" style="margin:0">Haken zurücksetzen (${done === 1 ? 'den erledigten Eintrag' : `alle ${done} erledigten Einträge`} wieder offen)</label></div>` : ''}`, `<button class="sec" data-close>Abbrechen</button><button class="pri" id="cl-s">Kopie anlegen</button>`);
+  $('#cl-s').onclick = async () => {
+    const n = $('#cl-n').value.trim(); if (!n) { toast('Bitte einen Namen eingeben.'); return; }
+    const cid = $('#cl-c').value, reset = $('#cl-r') ? $('#cl-r').checked : true, id = uuid();
+    $('#cl-s').disabled = true;
+    if (!await run(sb.from('lists').insert({id, calendar_id: cid, name: n}))) { $('#cl-s').disabled = false; return; }
+    if (l.items.length && !await run(sb.from('list_items').insert(l.items.map(i => ({list_id: id, text: i.text, done: reset ? false : i.done}))))) return;
+    toast(`Liste „${n}“ angelegt`); act(cid, `hat die Liste „${l.name}“ als „${n}“ kopiert`);
+    if (active !== 'all' && active !== cid) { active = cid; LS.set('active', cid); }
+    dlg.close();
+  };
+}
+function copyNote(n) {
+  openDlg('Notiz kopieren', `<p style="margin-top:0">Es entsteht eine neue Notiz mit demselben Text.</p>
+  <label for="cn-t">Titel der Kopie</label><input id="cn-t" maxlength="200" value="${esc(copyName(n.title, 200))}">
+  <label for="cn-c">In welchen Kalender?</label>${calSelect('cn-c', n.cal)}
+  ${n.eventId ? '<p class="hint">Die Kopie hängt an keinem Termin. Du kannst sie danach über „Bearbeiten“ an einen Termin hängen.</p>' : ''}`, `<button class="sec" data-close>Abbrechen</button><button class="pri" id="cn-s">Kopie anlegen</button>`);
+  $('#cn-s').onclick = async () => {
+    const t = $('#cn-t').value.trim() || 'Notiz', cid = $('#cn-c').value;
+    $('#cn-s').disabled = true;
+    if (await run(sb.from('notes').insert({calendar_id: cid, title: t, body: n.text}), `Notiz „${t}“ angelegt`)) {
+      act(cid, `hat die Notiz „${n.title}“ kopiert`);
+      if (active !== 'all' && active !== cid) { active = cid; LS.set('active', cid); }
+      dlg.close();
+    } else $('#cn-s').disabled = false;
+  };
 }
 
 /* ---------- Notizen ---------- */
@@ -482,7 +570,7 @@ function renderNotes() {
   return `<div class="bar"><h2>Notizen</h2>${anyEdit() ? `<button class="pri" id="newNote">+ Neue Notiz</button>` : ''}</div>
   <div class="grid2">${ns.map(n => { const e = S.events.find(x => x.id === n.eventId); return `<div class="card note" style="margin:0"><h3 style="font-size:18px">${esc(n.title)}</h3><div style="white-space:pre-wrap">${esc(n.text)}</div>
   ${e ? `<button class="chip" data-ev="${esc(e.id)}" style="margin-top:10px"><span class="dot" style="background:${esc(evColor(e))}"></span>${esc(e.title)}</button>` : ''}
-  <p class="hint">${esc(cal(n.cal)?.name || '')} · ${esc(user(n.uid).name)} · ${ago(n.ts)}</p>${canEdit(n.cal) ? `<div class="row"><button class="sec" data-en="${esc(n.id)}">Bearbeiten</button><button class="dan" data-dn="${esc(n.id)}">Löschen</button></div>` : ''}</div>`; }).join('') || '<p class="empty">Noch keine Notizen.</p>'}</div>`;
+  <p class="hint">${esc(cal(n.cal)?.name || '')} · ${esc(user(n.uid).name)} · ${ago(n.ts)}</p>${canEdit(n.cal) ? `<div class="row"><button class="sec" data-en="${esc(n.id)}">Bearbeiten</button><button class="sec" data-cn="${esc(n.id)}">Kopieren</button><button class="dan" data-dn="${esc(n.id)}">Löschen</button></div>` : ''}</div>`; }).join('') || '<p class="empty">Noch keine Notizen.</p>'}</div>`;
 }
 function noteForm(n) {
   const cs = myCals().filter(c => canEdit(c.id));
@@ -500,6 +588,7 @@ function noteForm(n) {
 function bindNotes() {
   $('#newNote') && ($('#newNote').onclick = () => noteForm());
   $('#view').querySelectorAll('[data-en]').forEach(b => b.onclick = () => noteForm(S.notes.find(n => n.id === b.dataset.en)));
+  $('#view').querySelectorAll('[data-cn]').forEach(b => b.onclick = () => copyNote(S.notes.find(n => n.id === b.dataset.cn)));
   $('#view').querySelectorAll('[data-dn]').forEach(b => b.onclick = async () => { const n = S.notes.find(x => x.id === b.dataset.dn); S.notes = S.notes.filter(x => x !== n); render(); if (await run(sb.from('notes').delete().eq('id', n.id))) toast('Notiz gelöscht', () => run(sb.from('notes').insert({id: n.id, calendar_id: n.cal, event_id: n.eventId || null, title: n.title, body: n.text, user_id: n.uid}))); });
 }
 
@@ -553,6 +642,74 @@ const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platfor
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 const inviteUrl = tok => location.origin + location.pathname + '?invite=' + encodeURIComponent(tok);
 
+/* ---------- Push-Benachrichtigungen ---------- */
+const pushOK = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && !!CFG.vapid;
+const b64u = s => { const p = '='.repeat((4 - s.length % 4) % 4), b = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); };
+const swReady = () => Promise.race([navigator.serviceWorker.ready, new Promise((_, rej) => setTimeout(() => rej(new Error('Service Worker nicht bereit')), 8000))]);
+async function pushState() {
+  if (isIOS && !standalone()) return 'install';
+  if (!pushOK()) return 'unsupported';
+  if (Notification.permission === 'denied') return 'denied';
+  try { const r = await swReady(); return (await r.pushManager.getSubscription()) && Notification.permission === 'granted' ? 'on' : 'off'; } catch (x) { return 'unsupported'; }
+}
+async function saveSub(sub) { const j = sub.toJSON(); return sb.rpc('save_push', {p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth}); }
+async function pushOn() {
+  try {
+    const p = await Notification.requestPermission();
+    if (p !== 'granted') { toast('Benachrichtigungen wurden nicht erlaubt.'); return false; }
+    const r = await swReady();
+    const sub = (await r.pushManager.getSubscription()) || await r.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: b64u(CFG.vapid)});
+    const {error} = await saveSub(sub);
+    if (error) { toast(errMsg(error)); return false; }
+    toast('Benachrichtigungen sind eingeschaltet'); return true;
+  } catch (x) { console.error(x); toast('Benachrichtigungen ließen sich nicht einschalten: ' + (x.message || x)); return false; }
+}
+async function pushOff(quiet) {
+  try {
+    const r = await swReady(), sub = await r.pushManager.getSubscription();
+    if (sub) { await sb.from('push_subs').delete().eq('endpoint', sub.endpoint); await sub.unsubscribe(); }
+    if (!quiet) toast('Benachrichtigungen auf diesem Gerät ausgeschaltet');
+  } catch (x) { if (!quiet) toast('Das hat nicht geklappt.'); }
+}
+async function pushRefresh() {
+  if (!pushOK() || Notification.permission !== 'granted') return;
+  try { const sub = await (await swReady()).pushManager.getSubscription(); if (sub) await saveSub(sub); } catch (x) {}
+}
+async function drawPushCard() {
+  const box = $('#pushBox'); if (!box) return;
+  const st = await pushState(); if (!box.isConnected) return;
+  const off = new Set(user(S.me).off || []), cs = myCals();
+  const T = {
+    on: '<p style="margin:0"><b>✓ Auf diesem Gerät eingeschaltet.</b> Du bekommst eine Nachricht, wenn jemand anderes einen Termin einträgt, ändert oder absagt.</p><div class="btnrow"><button class="sec" id="p-off">Auf diesem Gerät ausschalten</button></div>',
+    off: '<p style="margin:0">Bekomme eine Nachricht aufs Handy, wenn jemand einen Termin einträgt, ändert oder absagt, auch wenn Primetime geschlossen ist.</p><div class="btnrow"><button class="pri" id="p-on">Benachrichtigungen einschalten</button></div>',
+    install: '<p style="margin:0">Auf dem iPhone funktionieren Benachrichtigungen nur, wenn Primetime auf dem Home-Bildschirm liegt: in Safari auf <b>Teilen</b> (Quadrat mit Pfeil) und <b>„Zum Home-Bildschirm“</b> tippen, dann Primetime von dort öffnen.</p>',
+    denied: '<p style="margin:0">Du hast Benachrichtigungen für Primetime blockiert. Erlaube sie in den Einstellungen deines Handys bzw. Browsers (bei der Website oder App „Primetime“) und lade die Seite dann neu.</p>',
+    unsupported: '<p style="margin:0">Dieser Browser kann leider keine Benachrichtigungen empfangen. Am besten Chrome (Android) oder Safari (iPhone, ab iOS 16.4) verwenden.</p>'};
+  box.innerHTML = T[st] + (cs.length ? `<p class="hint" style="margin:14px 0 4px"><b>Benachrichtigen bei Terminen in:</b></p>${cs.map(c => `<div class="chk" style="margin:4px 0"><input type="checkbox" id="pn-${esc(c.id)}" data-pn="${esc(c.id)}" ${off.has(c.id) ? '' : 'checked'}><label for="pn-${esc(c.id)}" style="margin:0"><span class="dot" style="background:${esc(c.color)};display:inline-block;margin-right:6px"></span>${esc(c.name)}</label></div>`).join('')}<p class="hint">Gilt für alle deine Geräte. Erinnerungen an eigene Termine erscheinen, solange Primetime geöffnet ist.</p>` : '');
+  $('#p-on') && ($('#p-on').onclick = async () => { $('#p-on').disabled = true; await pushOn(); drawPushCard(); });
+  $('#p-off') && ($('#p-off').onclick = async () => { await pushOff(); drawPushCard(); });
+  box.querySelectorAll('[data-pn]').forEach(c => c.onchange = async () => {
+    const set = new Set(user(S.me).off || []); if (c.checked) set.delete(c.dataset.pn); else set.add(c.dataset.pn);
+    const me = S.users.find(u => u.id === S.me); if (me) me.off = [...set];
+    await run(sb.from('profiles').update({notify_off: [...set]}).eq('id', S.me), c.checked ? 'Benachrichtigungen für diesen Kalender an' : 'Benachrichtigungen für diesen Kalender aus');
+  });
+}
+function askPush() {
+  if (dlg.open || LS.get('pushAsked:' + S.me, 0) || !myCals().length) return;
+  if (isIOS && !standalone()) return;
+  if (!pushOK() || Notification.permission !== 'default') return;
+  LS.set('pushAsked:' + S.me, 1);
+  openDlg('Immer auf dem Laufenden', `<p style="margin-top:0">Möchtest du eine Nachricht aufs Handy bekommen, wenn jemand einen Termin <b>einträgt, ändert oder absagt</b>?</p><p class="hint">Du kannst das jederzeit unter „Gruppen & Einstellungen“ ändern, auch für einzelne Kalender.</p>`, `<button class="sec" data-close>Später</button><button class="pri" id="ap-y">Ja, einschalten</button>`);
+  $('#ap-y').onclick = async () => { $('#ap-y').disabled = true; await pushOn(); dlg.close(); };
+}
+async function drawStorage() {
+  const box = $('#stBox'); if (!box) return;
+  const {data, error} = await sb.rpc('storage_used');
+  if (error || data == null || !box.isConnected) { if (box.isConnected) box.textContent = 'Konnte nicht ermittelt werden.'; return; }
+  const gb = 1024 * 1024 * 1024, pct = Math.min(100, Math.round(data / gb * 100));
+  box.innerHTML = `<p style="margin:0"><b>${fSize(data)}</b> von 1 GB belegt (${pct} %)</p><div class="meter" style="margin-top:8px"><i style="width:${Math.max(pct, 1)}%"></i></div><p class="hint">Fotos und Dokumente aller Kalender zusammen. Fotos werden beim Hochladen automatisch verkleinert.</p>`;
+}
+
 function renderGroups() {
   const cs = myCals();
   return `<div class="bar"><h2>Gruppen</h2><button class="pri" data-newcal>+ Neuer Kalender</button></div>
@@ -566,7 +723,8 @@ function renderGroups() {
    <div class="card"><h3>Dein Profil</h3><p style="margin:0">So sehen dich die anderen: ${av(S.me)} <b>${esc(user(S.me).name)}</b></p><div class="btnrow"><button class="sec" id="s-prof">Name und Farbe ändern</button></div></div>
    <div class="card"><h3>Feiertage</h3><label for="s-bl">Bundesland</label><select id="s-bl">${Object.entries(BL).map(([k, n]) => `<option value="${k}" ${S.bl === k ? 'selected' : ''}>${n}</option>`).join('')}</select><p class="hint">Gesetzliche Feiertage werden im Kalender angezeigt.</p></div>
    <div class="card"><h3>Auf dem Handy installieren</h3>${standalone() ? '<p style="margin:0">Primetime ist bereits als App installiert.</p>' : installEvt ? '<p style="margin:0">Leg Primetime als App auf deinen Startbildschirm.</p><div class="btnrow"><button class="pri" id="s-inst">App installieren</button></div>' : isIOS ? '<p style="margin:0">Öffne diese Seite in Safari, tippe auf <b>Teilen</b> (Quadrat mit Pfeil) und dann auf <b>„Zum Home-Bildschirm“</b>.</p>' : '<p style="margin:0">Im Browser-Menü (⋮) auf <b>„App installieren“</b> oder <b>„Zum Startbildschirm hinzufügen“</b> tippen.</p>'}</div>
-   <div class="card"><h3>Erinnerungen</h3><p style="margin:0">Erinnerungen erscheinen, solange Primetime geöffnet ist.</p><div class="btnrow"><button class="sec" id="s-not">Benachrichtigungen erlauben</button></div></div>
+   <div class="card"><h3>Benachrichtigungen</h3><div id="pushBox"><p class="hint" style="margin:0">Wird geprüft …</p></div></div>
+   <div class="card"><h3>Speicherplatz</h3><div id="stBox"><p class="hint" style="margin:0">Wird berechnet …</p></div></div>
    <div class="card"><h3>Import & Export</h3><p style="margin:0">Termine aus Google- oder Apple-Kalender als .ics-Datei übernehmen oder alle Termine als Datei sichern.</p><div class="btnrow"><button class="sec" id="s-imp">.ics importieren</button><button class="sec" id="s-exp">Alle exportieren</button></div></div>
    <div class="card"><h3>Abmelden</h3><p style="margin:0">Angemeldet als ${esc(S.email || '')}</p><div class="btnrow"><button class="dan" id="s-out">Abmelden</button></div></div>
   </div>`;
@@ -606,8 +764,7 @@ function calDialog(c) {
     else { const id = await run(sb.rpc('create_calendar', {p_name: n, p_color: col}), `Kalender „${n}“ angelegt`); if (id) { act(id, `hat den Kalender „${n}“ erstellt`); active = id; LS.set('active', id); dlg.close(); } }
   };
   $('#nc-d') && ($('#nc-d').onclick = () => confirmDlg('Kalender löschen?', `„${c.name}“ wird mit allen Terminen, Listen, Notizen und Abstimmungen für alle Mitglieder gelöscht. Das lässt sich nicht rückgängig machen.`, 'Endgültig löschen', async () => {
-    const {data: objs} = await sb.storage.from('photos').list(c.id, {limit: 1000});
-    for (const f of objs || []) { const {data: files} = await sb.storage.from('photos').list(`${c.id}/${f.name}`, {limit: 1000}); if (files?.length) await sb.storage.from('photos').remove(files.map(x => `${c.id}/${f.name}/${x.name}`)); }
+    await removeFiles(c.id);
     if (await run(sb.from('calendars').delete().eq('id', c.id), 'Kalender gelöscht')) { active = 'all'; LS.set('active', 'all'); }
   }));
 }
@@ -617,7 +774,7 @@ function profileDialog() {
   $('#pf-s').onclick = async () => { const n = $('#pf-n').value.trim(); if (!n) { toast('Bitte einen Namen eingeben.'); return; } if (await run(sb.from('profiles').update({name: n, color: dlg.querySelector('[name=pc]:checked')?.value || me.color}).eq('id', S.me), 'Profil gespeichert')) { LS.set('named:' + S.me, 1); dlg.close(); } };
   $('#pf-out').onclick = logout;
 }
-async function logout() { if (dlg.open) dlg.close(); LS.del('cache:' + S.me); await sb.auth.signOut(); location.hash = ''; location.reload(); }
+async function logout() { if (dlg.open) dlg.close(); LS.del('cache:' + S.me); if (pushOK()) await pushOff(true); await sb.auth.signOut(); location.hash = ''; location.reload(); }
 function bindGroups() {
   const v = $('#view');
   v.querySelectorAll('[data-newcal]').forEach(b => b.onclick = () => calDialog());
@@ -629,7 +786,7 @@ function bindGroups() {
   $('#s-prof').onclick = profileDialog;
   $('#s-bl').onchange = async () => { const bl = $('#s-bl').value; S.bl = bl; render(); await run(sb.from('profiles').update({bl}).eq('id', S.me), 'Feiertage aktualisiert'); };
   $('#s-inst') && ($('#s-inst').onclick = async () => { installEvt.prompt(); await installEvt.userChoice.catch(() => {}); installEvt = null; renderView(); });
-  $('#s-not').onclick = async () => { try { const p = await Notification.requestPermission(); toast(p === 'granted' ? 'Benachrichtigungen sind erlaubt' : 'Benachrichtigungen wurden nicht erlaubt'); } catch (x) { toast('Dieser Browser unterstützt hier keine Benachrichtigungen.'); } };
+  drawPushCard(); drawStorage();
   $('#s-imp').onclick = () => {
     const cs = myCals().filter(c => canEdit(c.id)); if (!cs.length) return;
     openDlg('Termine importieren', `<label for="im-c">In welchen Kalender?</label><select id="im-c">${cs.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select><p class="hint">In Google Kalender: Einstellungen › Import & Export › Exportieren. In Apple Kalender: Ablage › Exportieren.</p>`, `<button class="sec" data-close>Abbrechen</button><button class="pri" id="im-f">Datei wählen</button>`);
@@ -753,12 +910,20 @@ async function start(session) {
   if (channel) sb.removeChannel(channel);
   channel = sb.channel('primetime').on('postgres_changes', {event: '*', schema: 'public'}, soon).subscribe(st => { if (st === 'SUBSCRIBED') setSync(true); else if (st === 'CHANNEL_ERROR' || st === 'TIMED_OUT') setSync(false); });
   setInterval(checkReminders, 30000); setTimeout(checkReminders, 2000);
+  pushRefresh();
+  const go = LS.get('openEv', null);
+  if (go) { LS.del('openEv'); if (S.events.some(x => x.id === go.ev)) { if (!dlg.open) showEvent(go.ev, go.d || undefined); } else toast('Dieser Termin existiert nicht mehr.'); }
+  setTimeout(askPush, 4000);
 }
 
 /* ---------- Los geht's ---------- */
 (async () => {
   const inv = new URLSearchParams(location.search).get('invite');
-  if (inv) { LS.set('invite', inv); history.replaceState(null, '', location.pathname + location.hash); }
+  const qp = new URLSearchParams(location.search), evp = qp.get('ev');
+  if (evp) LS.set('openEv', {ev: evp, d: qp.get('d') || ''});
+  if (inv || evp) history.replaceState(null, '', location.pathname + location.hash);
+  if (inv) LS.set('invite', inv);
+  navigator.serviceWorker?.addEventListener('message', m => { const d = m.data || {}; if (d.ev && started) { if (S.events.some(x => x.id === d.ev)) { if (dlg.open) dlg.close(); showEvent(d.ev, d.d || undefined); } else soon(); } });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   sb.auth.onAuthStateChange((ev, session) => {
     if (session && (ev === 'SIGNED_IN' || ev === 'INITIAL_SESSION')) setTimeout(() => start(session), 0);

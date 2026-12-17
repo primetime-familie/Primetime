@@ -24,7 +24,7 @@
 
 <div class="app" id="app" hidden>
 <aside class="side" aria-label="Seitenleiste">
-  <a class="logo" href="#kalender"><span class="mark"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/></svg></span>Primetime</a>
+  <a class="logo" href="#kalender"><img class="mark" src="icons/icon.svg" alt="">Primetime</a>
   <button class="pri newbtn"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Neuer Termin</button>
   <nav id="nav" aria-label="Bereiche"></nav>
   <h4>Meine Kalender</h4>
@@ -32,7 +32,7 @@
 </aside>
 <div>
   <div class="top">
-    <a class="logo" href="#kalender" aria-label="Primetime"><span class="mark"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/></svg></span></a>
+    <a class="logo" href="#kalender" aria-label="Primetime"><img class="mark" src="icons/icon.svg" alt=""></a>
     <div class="search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="q" type="search" placeholder="Termine suchen" aria-label="Termine suchen"></div>
     <div class="grow"></div>
     <span class="sync" id="sync" title="Verbindungsstatus"><i></i><span>Live</span></span>
@@ -52,6 +52,7 @@
 <div id="toast" role="status"><span id="tmsg"></span><button id="tbtn" hidden>Rückgängig</button></div>
 <input type="file" id="icsFile" accept=".ics,text/calendar" hidden>
 <input type="file" id="photoFile" accept="image/*" multiple hidden>
+<input type="file" id="docFile" multiple hidden>
 
 <script src="config.js"></script>
 <script src="vendor/supabase-2.119.2.js"></script>

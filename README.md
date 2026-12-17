@@ -1,7 +1,8 @@
 # Primetime
 
 Der gemeinsame Kalender für Familie und Freunde: Termine mit Adresse und Karte, Notizen,
-Fotos, Kommentare, Listen, Abstimmungen und Aktivitäts-Feed. Läuft im Browser und lässt sich
+Fotos, Dokumente, Kommentare, Listen, Abstimmungen, Aktivitäts-Feed und Push-Benachrichtigungen
+bei neuen, geänderten und abgesagten Terminen. Läuft im Browser und lässt sich
 auf dem Handy wie eine App installieren.
 
 - **Kosten:** keine. Supabase (Free-Plan, Server in der EU, Irland) und GitHub Pages.
@@ -39,8 +40,27 @@ In [`config.js`](config.js) die **Project URL** und den **Publishable key** eint
 (Supabase › Project Settings › API Keys). Beide sind öffentlich.
 **Den Secret key niemals eintragen.**
 
+### 5. Push-Benachrichtigungen (optional, kostenlos)
+1. Ein VAPID-Schlüsselpaar erzeugen (z. B. `npx web-push generate-vapid-keys`).
+   Den **öffentlichen** Schlüssel in `config.js` bei `vapid` eintragen.
+2. Die Server-Funktion [`supabase/functions/notify`](supabase/functions/notify/index.ts)
+   bei Supabase als Edge Function `notify` veröffentlichen, **ohne** JWT-Prüfung
+   (`supabase functions deploy notify --no-verify-jwt`).
+3. Bei der Funktion diese Secrets setzen: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`,
+   `VAPID_SUBJECT` (Adresse der App, z. B. `https://…github.io/Primetime/`) und
+   `PT_HOOK_SECRET` (beliebiges langes Zufallspasswort).
+4. Im SQL Editor zwei Einträge im Vault anlegen, damit die Datenbank die Funktion aufrufen kann:
+   ```sql
+   select vault.create_secret('https://<projekt>.supabase.co/functions/v1/notify', 'pt_notify_url');
+   select vault.create_secret('<dasselbe PT_HOOK_SECRET>', 'pt_hook_secret');
+   ```
+Ohne diese Schritte funktioniert die App ganz normal, nur ohne Push-Benachrichtigungen.
+
 ## Gut zu wissen
 - Supabase pausiert kostenlose Projekte nach 7 Tagen ohne Nutzung. Im Dashboard lassen sie
   sich kostenlos mit einem Klick wieder starten.
-- Freier Speicher: 500 MB Datenbank und 1 GB für Fotos. Fotos werden vor dem Hochladen
-  verkleinert, das reicht für viele Tausend Bilder.
+- Freier Speicher: 500 MB Datenbank und 1 GB für Fotos und Dokumente zusammen (Dokumente bis
+  10 MB pro Datei). Fotos werden vor dem Hochladen verkleinert. Die Belegung steht in den
+  Einstellungen.
+- Benachrichtigungen kommen auf dem iPhone nur, wenn Primetime über „Zum Home-Bildschirm“
+  installiert ist (ab iOS 16.4). Edge Functions sind im Free-Plan bis 500.000 Aufrufe im Monat frei.
