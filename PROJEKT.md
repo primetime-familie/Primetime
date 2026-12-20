@@ -18,6 +18,8 @@ und abgesagten Terminen (pro Kalender abschaltbar), Anzeige des Speicherplatzes.
 - **Datenschutz:** Daten in der EU (Supabase, Irland), Row Level Security für jede Tabelle,
   private Speicher-Buckets mit signierten Links, keine Google-Fonts oder CDNs (Schrift und
   Bibliothek liegen im Repo).
+- **Sicherheit:** Browser-Regel (CSP) in `index.html`, neue Konten nur mit gültiger Einladung
+  (Auth-Hook „Before User Created“ → `public.pt_before_user_created`), Anmeldecode 15 Minuten gültig.
 - **Einfach:** kein Build-Schritt, reines HTML/CSS/JavaScript.
 
 ## Technik
@@ -49,6 +51,7 @@ Der öffentliche VAPID-Schlüssel steht in `config.js`.
 - iPhone-Push nur, wenn die App über „Zum Home-Bildschirm“ installiert ist (ab iOS 16.4).
 - Termine haben keine Zeitzone: der Server rechnet mit deutscher Zeit (Europe/Berlin).
   Ganztägige Termine erinnern um 8 Uhr.
+- Änderungen an Auth-Einstellungen (z. B. Hooks) brauchen bei Supabase etwa eine Minute, bis sie greifen.
 - Repo-Name ist groß geschrieben („Primetime“), die Adresse der Seite also auch.
 - TimeTree hat keinen offiziellen Export; das inoffizielle Tool `timetree-exporter`
   (Python) erzeugt eine .ics-Datei.
