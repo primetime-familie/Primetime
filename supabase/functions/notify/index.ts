@@ -2,7 +2,7 @@
 // und Erinnerungen vor Terminen (auch wenn die App geschlossen ist).
 // Wird von der Datenbank aufgerufen (Trigger notify_events, jede Minute remind_tick), nie direkt von der App.
 // Benötigte Secrets: PT_HOOK_SECRET, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT
-import webpush from 'npm:web-push@3.6.7';
+import * as webpush from 'npm:web-push@4.0.0';
 import {createClient} from 'npm:@supabase/supabase-js@2';
 
 type Row = {id: string; calendar_id: string; title: string; start_date: string; end_date: string | null; all_day: boolean;

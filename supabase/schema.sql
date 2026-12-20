@@ -564,3 +564,22 @@ revoke execute on function public.remind_tick() from public, anon, authenticated
 select cron.schedule('pt_remind', '* * * * *', 'select public.remind_tick()');
 
 -- Fertig!
+
+-- =====================================================================
+-- Version 3: Sicherheit – neue Konten nur mit Einladung
+-- Auth-Hook „Before User Created“: Ein neues Konto entsteht nur, wenn die App
+-- einen gültigen Einladungs-Code mitschickt. Bestehende Mitglieder melden sich wie gewohnt an.
+-- Aktivieren: Authentication → Hooks → Before User Created → Postgres → public.pt_before_user_created
+-- =====================================================================
+create or replace function public.pt_before_user_created(event jsonb) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare tok text := event->'user'->'user_metadata'->>'invite';
+begin
+  if tok is not null and exists (select 1 from public.invites where token = tok and expires_at > now()) then
+    return '{}'::jsonb;
+  end if;
+  return jsonb_build_object('error', jsonb_build_object('http_code', 403,
+    'message', 'Für Primetime brauchst du eine Einladung. Bitte frag jemanden aus deiner Familie nach einem Einladungslink.'));
+end $$;
+revoke execute on function public.pt_before_user_created(jsonb) from public, anon, authenticated;
+grant execute on function public.pt_before_user_created(jsonb) to supabase_auth_admin;

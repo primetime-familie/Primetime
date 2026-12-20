@@ -932,7 +932,7 @@ function showLogin() {
     $('#lf').onsubmit = async ev => {
       ev.preventDefault(); const email = $('#lf-e').value.trim().toLowerCase(), b = $('#lf-b');
       b.disabled = true; b.textContent = 'Wird gesendet …';
-      const {error} = await sb.auth.signInWithOtp({email, options: {emailRedirectTo: location.origin + location.pathname, shouldCreateUser: true}});
+      const {error} = await sb.auth.signInWithOtp({email, options: {emailRedirectTo: location.origin + location.pathname, shouldCreateUser: true, data: LS.get('invite', null) ? {invite: LS.get('invite', null)} : undefined}});
       if (error) { toast(errMsg(error)); b.disabled = false; b.textContent = 'Anmeldecode senden'; return; }
       LS.set('email', email); step2(email);
     };
