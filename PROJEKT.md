@@ -8,7 +8,7 @@ Gemeinsamer Kalender für Familie und Freunde (Idee wie TimeTree, eigenes Design
 
 **Funktionen:** mehrere Kalender mit Rollen (Admin, Mitglied, Nur lesen), Einladungslinks,
 Anmeldung per E-Mail-Code ohne Passwort, Termine mit Adresse und Karten-Links, Wiederholungen,
-Erinnerungen, Fotos, Dokumente (PDF/Office bis 10 MB), Notizen an Terminen, Kommentare, Listen,
+Erinnerungen (per Push auch bei geschlossener App), Fotos, Dokumente (PDF/Office bis 10 MB), Notizen an Terminen, Kommentare, Listen,
 Notizen, Abstimmungen („Wann passt es allen?“), Aktivitäts-Feed, Feiertage pro Bundesland,
 ICS-Import/-Export, Kopieren von Listen/Notizen, Push-Benachrichtigungen bei neuen, geänderten
 und abgesagten Terminen (pro Kalender abschaltbar), Anzeige des Speicherplatzes.
@@ -28,6 +28,7 @@ und abgesagten Terminen (pro Kalender abschaltbar), Anzeige des Speicherplatzes.
 | Backend | Supabase: Postgres + RLS, Auth (E-Mail-OTP), Realtime, Storage (`photos`, `docs`) |
 | Datenbank | `supabase/schema.sql` (idempotent, komplett neu ausführbar) |
 | Push | Datenbank-Trigger (Statement-Level, `pg_net`) → Edge Function `notify` → Web Push (VAPID) |
+| Erinnerungen | `pg_cron`-Job `pt_remind` jede Minute → `remind_tick()` → `notify` mit `op: REMIND`; Tabelle `reminders_sent` verhindert Doppelte |
 | Mail | Gmail-SMTP mit App-Passwort, deutsche Vorlage `supabase/email-vorlage.html` |
 
 Wichtige Namen: Vault-Einträge `pt_notify_url`, `pt_hook_secret`; Function-Secrets
@@ -46,6 +47,8 @@ Der öffentliche VAPID-Schlüssel steht in `config.js`.
 - App-Symbole werden beim Installieren gespeichert: nach einem Wechsel `?v=2` an die
   Symbol-Adressen hängen; iPhone und Windows müssen die App neu hinzufügen.
 - iPhone-Push nur, wenn die App über „Zum Home-Bildschirm“ installiert ist (ab iOS 16.4).
+- Termine haben keine Zeitzone: der Server rechnet mit deutscher Zeit (Europe/Berlin).
+  Ganztägige Termine erinnern um 8 Uhr.
 - Repo-Name ist groß geschrieben („Primetime“), die Adresse der Seite also auch.
 - TimeTree hat keinen offiziellen Export; das inoffizielle Tool `timetree-exporter`
   (Python) erzeugt eine .ics-Datei.
@@ -57,5 +60,4 @@ Der öffentliche VAPID-Schlüssel steht in `config.js`.
 - Speicher frei: 500 MB Datenbank, 1 GB Dateien, 500.000 Function-Aufrufe im Monat.
 
 ## Ideen für später
-- Mehr Erinnerungszeiten (z. B. 2 Std. vorher), Erinnerungen per Push auch bei geschlossener App.
 - Symbol pro Kalender, Labels/Kategorien wie in TimeTree.

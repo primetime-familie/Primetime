@@ -19,7 +19,7 @@ const fmt = s => fD.format(parse(s));
 const COLORS = ['#ff6b57','#2f9bff','#22a06b','#f5a524','#a259ff','#ff4d9a','#14b8c4','#6b7280'];
 const ROLES = {admin:'Admin', member:'Mitglied', viewer:'Nur lesen'};
 const REC = {none:'Keine', daily:'Täglich', weekly:'Wöchentlich', monthly:'Monatlich', yearly:'Jährlich'};
-const REM = {'':'Keine','0':'Zur Startzeit','10':'10 Minuten vorher','30':'30 Minuten vorher','60':'1 Stunde vorher','1440':'1 Tag vorher'};
+const REM = {'':'Keine','0':'Zur Startzeit','10':'10 Minuten vorher','30':'30 Minuten vorher','60':'1 Stunde vorher','120':'2 Stunden vorher','1440':'1 Tag vorher','2880':'2 Tage vorher','10080':'1 Woche vorher'};
 const BL = {'':'Nur bundesweite',BW:'Baden-Württemberg',BY:'Bayern',BE:'Berlin',BB:'Brandenburg',HB:'Bremen',HH:'Hamburg',HE:'Hessen',MV:'Mecklenburg-Vorpommern',NI:'Niedersachsen',NW:'Nordrhein-Westfalen',RP:'Rheinland-Pfalz',SL:'Saarland',SN:'Sachsen',ST:'Sachsen-Anhalt',SH:'Schleswig-Holstein',TH:'Thüringen'};
 const LS = {
   get(k, d) { try { const v = localStorage.getItem('pt.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
@@ -689,12 +689,12 @@ async function drawPushCard() {
   const st = await pushState(); if (!box.isConnected) return;
   const off = new Set(user(S.me).off || []), cs = myCals();
   const T = {
-    on: '<p style="margin:0"><b>✓ Auf diesem Gerät eingeschaltet.</b> Du bekommst eine Nachricht, wenn jemand anderes einen Termin einträgt, ändert oder absagt.</p><div class="btnrow"><button class="sec" id="p-off">Auf diesem Gerät ausschalten</button></div>',
-    off: '<p style="margin:0">Bekomme eine Nachricht aufs Handy, wenn jemand einen Termin einträgt, ändert oder absagt, auch wenn Primetime geschlossen ist.</p><div class="btnrow"><button class="pri" id="p-on">Benachrichtigungen einschalten</button></div>',
+    on: '<p style="margin:0"><b>✓ Auf diesem Gerät eingeschaltet.</b> Du bekommst eine Nachricht, wenn jemand anderes einen Termin einträgt, ändert oder absagt, und deine Erinnerungen.</p><div class="btnrow"><button class="sec" id="p-off">Auf diesem Gerät ausschalten</button></div>',
+    off: '<p style="margin:0">Bekomme eine Nachricht aufs Handy, wenn jemand einen Termin einträgt, ändert oder absagt, und Erinnerungen an Termine, auch wenn Primetime geschlossen ist.</p><div class="btnrow"><button class="pri" id="p-on">Benachrichtigungen einschalten</button></div>',
     install: '<p style="margin:0">Auf dem iPhone funktionieren Benachrichtigungen nur, wenn Primetime auf dem Home-Bildschirm liegt: in Safari auf <b>Teilen</b> (Quadrat mit Pfeil) und <b>„Zum Home-Bildschirm“</b> tippen, dann Primetime von dort öffnen.</p>',
     denied: '<p style="margin:0">Du hast Benachrichtigungen für Primetime blockiert. Erlaube sie in den Einstellungen deines Handys bzw. Browsers (bei der Website oder App „Primetime“) und lade die Seite dann neu.</p>',
     unsupported: '<p style="margin:0">Dieser Browser kann leider keine Benachrichtigungen empfangen. Am besten Chrome (Android) oder Safari (iPhone, ab iOS 16.4) verwenden.</p>'};
-  box.innerHTML = T[st] + (cs.length ? `<p class="hint" style="margin:14px 0 4px"><b>Benachrichtigen bei Terminen in:</b></p>${cs.map(c => `<div class="chk" style="margin:4px 0"><input type="checkbox" id="pn-${esc(c.id)}" data-pn="${esc(c.id)}" ${off.has(c.id) ? '' : 'checked'}><label for="pn-${esc(c.id)}" style="margin:0"><span class="dot" style="background:${esc(c.color)};display:inline-block;margin-right:6px"></span>${esc(c.name)}</label></div>`).join('')}<p class="hint">Gilt für alle deine Geräte. Erinnerungen an eigene Termine erscheinen, solange Primetime geöffnet ist.</p>` : '');
+  box.innerHTML = T[st] + (cs.length ? `<p class="hint" style="margin:14px 0 4px"><b>Benachrichtigen bei Terminen in:</b></p>${cs.map(c => `<div class="chk" style="margin:4px 0"><input type="checkbox" id="pn-${esc(c.id)}" data-pn="${esc(c.id)}" ${off.has(c.id) ? '' : 'checked'}><label for="pn-${esc(c.id)}" style="margin:0"><span class="dot" style="background:${esc(c.color)};display:inline-block;margin-right:6px"></span>${esc(c.name)}</label></div>`).join('')}<p class="hint">Gilt für alle deine Geräte. Erinnerungen an Termine kommen auch, wenn Primetime geschlossen ist (ganztägige Termine um 8 Uhr).</p>` : '');
   $('#p-on') && ($('#p-on').onclick = async () => { $('#p-on').disabled = true; await pushOn(); drawPushCard(); });
   $('#p-off') && ($('#p-off').onclick = async () => { await pushOff(); drawPushCard(); });
   box.querySelectorAll('[data-pn]').forEach(c => c.onchange = async () => {
@@ -839,17 +839,21 @@ function route() { const h = location.hash.slice(1); if (h.includes('access_toke
 window.addEventListener('hashchange', route);
 
 /* ---------- Erinnerungen ---------- */
+// Ganztägige Termine erinnern ab 8 Uhr. Ist Push auf diesem Gerät an, schickt der Server die Mitteilung
+// (auch bei geschlossener App); hier erscheint dann nur der Hinweis in der App.
+let pushHere = false;
 function checkReminders() {
   if (!loaded) return;
-  const now = new Date(), list = occ(rel(-1), rel(2), true), fired = LS.get('fired', {});
+  if (pushOK() && Notification.permission === 'granted') swReady().then(r => r.pushManager.getSubscription()).then(s => { pushHere = !!s; }).catch(() => {});
+  const now = new Date(), list = occ(rel(-1), rel(8), true), fired = LS.get('fired', {});
   for (const o of list) {
     const e = o.e; if (e.remind === '' || e.remind == null || (e.people.length && !e.people.includes(S.me))) continue;
-    const [y, m, d] = o.date.split('-').map(Number), [hh, mm] = (e.allDay || !e.startT ? '00:00' : e.startT).split(':').map(Number);
+    const [y, m, d] = o.date.split('-').map(Number), [hh, mm] = (e.allDay || !e.startT ? '08:00' : e.startT).split(':').map(Number);
     const at = new Date(y, m - 1, d, hh, mm), fire = new Date(at - (+e.remind) * 6e4), key = e.id + o.date;
     if (now >= fire && now < at.getTime() + 36e5 && !fired[key]) {
       fired[key] = Date.now(); LS.set('fired', fired);
       const msg = `Erinnerung: ${e.title}, ${fmt(o.date)} ${timeText(e)}`; toast(msg);
-      try { if (Notification.permission === 'granted') navigator.serviceWorker?.ready.then(r => r.showNotification('Primetime', {body: msg, icon: 'icons/icon-192.png', tag: key})).catch(() => new Notification('Primetime', {body: msg})); } catch (x) {}
+      try { if (!pushHere && Notification.permission === 'granted') navigator.serviceWorker?.ready.then(r => r.showNotification('Primetime', {body: msg, icon: 'icons/icon-192.png', tag: 'rem-' + key})).catch(() => new Notification('Primetime', {body: msg})); } catch (x) {}
     }
   }
   for (const k in fired) if (Date.now() - fired[k] > 864e5 * 7) delete fired[k];

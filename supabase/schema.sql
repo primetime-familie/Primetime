@@ -57,7 +57,7 @@ create table if not exists public.events (
   rec         text not null default 'none' check (rec in ('none','daily','weekly','monthly','yearly')),
   until       date,
   exdates     date[] not null default '{}',
-  remind      text not null default '' check (remind in ('','0','10','30','60','1440')),
+  remind      text not null default '' check (remind in ('','0','10','30','60','120','1440','2880','10080')),
   photos      text[] not null default '{}',
   created_by  uuid references auth.users on delete set null default auth.uid(),
   created_at  timestamptz not null default now(),
@@ -521,5 +521,46 @@ grant execute on function public.storage_used(), public.save_push(text, text, te
 grant usage on schema public to service_role;
 grant select on public.calendars, public.members, public.profiles, public.push_subs to service_role;
 grant delete on public.push_subs to service_role;
+
+-- ---------- Erinnerungen per Push (auch bei geschlossener App) ----------
+-- Mehr Erinnerungszeiten: 2 Stunden, 2 Tage und 1 Woche vorher
+alter table public.events drop constraint if exists events_remind_check;
+alter table public.events add constraint events_remind_check
+  check (remind in ('','0','10','30','60','120','1440','2880','10080'));
+
+-- Merkt sich, welche Erinnerung schon verschickt wurde (nur für die Server-Funktion)
+create table if not exists public.reminders_sent (
+  event_id  uuid not null references public.events on delete cascade,
+  occ_date  date not null,
+  mins      int  not null,
+  sent_at   timestamptz not null default now(),
+  primary key (event_id, occ_date, mins)
+);
+alter table public.reminders_sent enable row level security;
+revoke all on public.reminders_sent from anon, authenticated;
+grant select on public.events to service_role;
+grant select, insert, delete on public.reminders_sent to service_role;
+
+-- Jede Minute: falls Termine mit Erinnerung anstehen, die Server-Funktion "notify" fragen
+create extension if not exists pg_cron;
+create or replace function public.remind_tick() returns void
+language plpgsql security definer set search_path = '' as $$
+declare url text; sec text;
+begin
+  if not exists (select 1 from public.events where remind <> ''
+                 and start_date <= current_date + 8
+                 and (rec <> 'none' or start_date >= current_date - 1)
+                 and (until is null or until >= current_date - 1)) then return; end if;
+  select decrypted_secret into url from vault.decrypted_secrets where name = 'pt_notify_url';
+  select decrypted_secret into sec from vault.decrypted_secrets where name = 'pt_hook_secret';
+  if url is null or sec is null then return; end if;
+  perform net.http_post(
+    url := url,
+    body := jsonb_build_object('op', 'REMIND'),
+    headers := jsonb_build_object('Content-Type', 'application/json', 'x-pt-secret', sec),
+    timeout_milliseconds := 8000);
+end $$;
+revoke execute on function public.remind_tick() from public, anon, authenticated;
+select cron.schedule('pt_remind', '* * * * *', 'select public.remind_tick()');
 
 -- Fertig!
