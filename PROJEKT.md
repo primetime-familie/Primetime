@@ -10,7 +10,7 @@ Gemeinsamer Kalender für Familie und Freunde (Idee wie TimeTree, eigenes Design
 Anmeldung per E-Mail-Code ohne Passwort, Termine mit Adresse und Karten-Links, Wiederholungen,
 Erinnerungen (per Push auch bei geschlossener App), Fotos, Dokumente (PDF/Office bis 10 MB), Notizen an Terminen, Kommentare, Listen,
 Notizen, Abstimmungen („Wann passt es allen?“), Aktivitäts-Feed, Feiertage pro Bundesland,
-ICS-Import/-Export, Kopieren von Listen/Notizen, Push-Benachrichtigungen bei neuen, geänderten
+ICS-Import/-Export, Kopieren von Terminen (auch auf mehrere Tage oder in andere Kalender), Listen und Notizen, Push-Benachrichtigungen bei neuen, geänderten
 und abgesagten Terminen (pro Kalender abschaltbar), Anzeige des Speicherplatzes.
 
 ## Grundsätze

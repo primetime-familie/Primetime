@@ -444,7 +444,7 @@ function showEvent(id, date, keep) {
   <h3 class="sec-h">Kommentare (${e.comments.length})</h3>
   ${e.comments.map(m => `<div class="cm"><b>${esc(user(m.uid).name)}</b> <small>${ago(m.ts)}</small>${m.uid === S.me ? ` <button class="x" data-dc="${esc(m.id)}" aria-label="Kommentar löschen">✕</button>` : ''}<div style="white-space:pre-wrap">${esc(m.text)}</div></div>`).join('') || '<p class="empty" style="padding:0">Noch keine Kommentare.</p>'}
   <form class="row" id="cf"><input id="cmt" maxlength="2000" placeholder="Kommentar schreiben" aria-label="Kommentar" value="${esc(draft)}"><button class="pri">Senden</button></form>
-  `, `<button class="sec" id="icsOne">Exportieren</button>${ed ? `<button class="dan" id="del">Löschen</button><button class="pri" id="edt">Bearbeiten</button>` : ''}`);
+  `, `<button class="sec" id="icsOne">Exportieren</button>${anyEdit() ? `<button class="sec" id="cpy">Kopieren</button>` : ''}${ed ? `<button class="dan" id="del">Löschen</button><button class="pri" id="edt">Bearbeiten</button>` : ''}`);
   if (e.photos.length) photoUrls(e.photos).then(urls => { const b = $('#evPh'); if (b) b.innerHTML = urls.map((u, i) => u ? `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Foto ${i + 1} zu ${esc(e.title)}"></a>` : '<div class="ph"></div>').join(''); });
   if ((e.docs || []).length) docUrls(e.docs).then(urls => { const b = $('#evDocs'); if (b) b.innerHTML = e.docs.map((d, i) => `<a class="doc" ${urls[i] ? `href="${esc(urls[i])}" target="_blank" rel="noopener"` : ''}>${docIcon(d.name)}<span class="dn"><b>${esc(d.name)}</b><small>${fSize(d.size)} · ${esc(user(d.by).name)}</small></span><span class="open">Öffnen</span></a>`).join(''); });
   const upd = (patch, msg) => run(sb.from('events').update(patch).eq('id', e.id)).then(r => { if (r) { act(e.cal, msg); } });
@@ -456,6 +456,7 @@ function showEvent(id, date, keep) {
   $('#nn-l') && ($('#nn-l').onclick = () => run(sb.from('notes').update({event_id: e.id}).eq('id', $('#nn-e').value), 'Notiz verknüpft'));
   dlg.querySelectorAll('[data-unlink]').forEach(b => b.onclick = () => run(sb.from('notes').update({event_id: null}).eq('id', b.dataset.unlink)));
   $('#edt') && ($('#edt').onclick = () => { openEv = null; eventForm(e); });
+  $('#cpy') && ($('#cpy').onclick = () => { openEv = null; copyEvent(e, date); });
   $('#icsOne').onclick = () => download(e.title.replace(/[^\wäöüÄÖÜß -]/g, '').trim() + '.ics', ics([e]), 'text/calendar');
   $('#del') && ($('#del').onclick = () => {
     const all = async () => { if (await run(sb.from('events').delete().eq('id', e.id), 'Termin gelöscht')) { act(e.cal, `hat „${e.title}“ gelöscht`); if (e.photos.length) sb.storage.from('photos').remove(e.photos); if ((e.docs || []).length) sb.storage.from('docs').remove(e.docs.map(d => d.path)); } };
@@ -464,6 +465,63 @@ function showEvent(id, date, keep) {
     $('#d1').onclick = async () => { dlg.close(); if (await run(sb.from('events').update({exdates: [...(e.ex || []), date]}).eq('id', e.id), 'Termin entfernt')) act(e.cal, `hat „${e.title}“ am ${fmt(date)} abgesagt`); };
     $('#dA').onclick = async () => { dlg.close(); await all(); };
   });
+}
+
+/* ---------- Termin kopieren ---------- */
+function copyEvent(e, date) {
+  const notes = S.notes.filter(n => n.eventId === e.id), files = e.photos.length + (e.docs || []).length;
+  const tgt = canEdit(e.cal) ? e.cal : myCals().find(c => canEdit(c.id))?.id;
+  const rec = e.rec && e.rec !== 'none';
+  const dateRow = (v, i) => `<div class="li" data-cd><input type="date" value="${esc(v)}" aria-label="Datum ${i + 1}" style="flex:1">${i ? '<button type="button" class="x" data-rmd aria-label="Datum entfernen">✕</button>' : ''}</div>`;
+  openDlg('Termin kopieren', `<p style="margin-top:0">Es entsteht ein neuer Termin mit denselben Angaben (Uhrzeit, Ort, Beschreibung, Erinnerung, Farbe). Kommentare werden nicht kopiert.</p>
+  <label for="ce-t">Titel</label><input id="ce-t" maxlength="200" value="${esc(e.title)}">
+  <label for="ce-c">In welchen Kalender?</label>${calSelect('ce-c', tgt)}
+  <label>An welchem Tag?</label><div id="ce-d">${dateRow(date || e.start, 0)}</div>
+  <button type="button" class="sec" id="ce-add" style="margin-top:8px">+ Weiteren Tag hinzufügen</button>
+  <p class="hint">Für jeden Tag entsteht eine eigene Kopie.${rec ? ` Die Wiederholung (${esc(REC[e.rec])}) wird mitkopiert.` : ''}</p>
+  ${notes.length ? `<div class="chk"><input type="checkbox" id="ce-n" checked><label for="ce-n" style="margin:0">${notes.length === 1 ? 'Die angehängte Notiz' : `Alle ${notes.length} angehängten Notizen`} mitkopieren</label></div>` : ''}
+  ${files ? `<div class="chk"><input type="checkbox" id="ce-f" checked><label for="ce-f" style="margin:0">Fotos und Dokumente mitkopieren (${files})</label></div>` : ''}`,
+  `<button class="sec" data-close>Abbrechen</button><button class="pri" id="ce-s">Kopie anlegen</button>`);
+  const bindRm = () => dlg.querySelectorAll('[data-rmd]').forEach(b => b.onclick = () => b.closest('[data-cd]').remove());
+  $('#ce-add').onclick = () => {
+    const ins = [...dlg.querySelectorAll('[data-cd] input')], last = ins[ins.length - 1]?.value || date || e.start;
+    if (ins.length >= 30) { toast('Höchstens 30 Tage auf einmal.'); return; }
+    $('#ce-d').insertAdjacentHTML('beforeend', dateRow(ymd(addDays(parse(last), 7)), ins.length)); bindRm();
+    dlg.querySelector('[data-cd]:last-child input').focus();
+  };
+  $('#ce-s').onclick = async () => {
+    const t = $('#ce-t').value.trim(); if (!t) { $('#ce-t').focus(); toast('Bitte einen Titel eingeben.'); return; }
+    const days = [...new Set([...dlg.querySelectorAll('[data-cd] input')].map(i => i.value).filter(Boolean))].sort();
+    if (!days.length) { toast('Bitte mindestens einen Tag wählen.'); return; }
+    const cid = $('#ce-c').value, withNotes = $('#ce-n')?.checked, withFiles = $('#ce-f')?.checked;
+    const btn = $('#ce-s'); btn.disabled = true; btn.textContent = 'Kopiert …';
+    const members = cal(cid).members.map(m => m.uid), dur = Math.round((parse(e.end || e.start) - parse(e.start)) / 864e5);
+    const rows = [], fails = [];
+    for (const d of days) {
+      const id = uuid(), shiftD = Math.round((parse(d) - parse(e.start)) / 864e5);
+      let photos = [], docs = [];
+      if (withFiles) {
+        btn.textContent = 'Kopiert Dateien …';
+        for (const p of e.photos) { const to = `${cid}/${id}/${uuid()}.jpg`; const {error} = await sb.storage.from('photos').copy(p, to); if (error) fails.push('Foto'); else photos.push(to); }
+        for (const x of e.docs || []) { const to = `${cid}/${id}/${uuid().slice(0, 8)}-${safeName(x.name)}`; const {error} = await sb.storage.from('docs').copy(x.path, to); if (error) fails.push(x.name); else docs.push({path: to, name: x.name, size: x.size, type: x.type, by: S.me}); }
+      }
+      const until = rec && e.until ? ymd(addDays(parse(e.until), shiftD)) : '';
+      rows.push({id, ...evToRow({...e, title: t, cal: cid, start: d, end: dur ? ymd(addDays(parse(d), dur)) : '', until, ex: [], people: e.people.filter(p => members.includes(p)), photos, docs})});
+    }
+    btn.textContent = 'Speichert …';
+    const ok = await run(sb.from('events').insert(rows), days.length === 1 ? 'Kopie angelegt' : `${days.length} Kopien angelegt`);
+    if (!ok) {
+      const paths = rows.flatMap(r => r.photos); if (paths.length) sb.storage.from('photos').remove(paths);
+      const dp = rows.flatMap(r => r.docs.map(x => x.path)); if (dp.length) sb.storage.from('docs').remove(dp);
+      btn.disabled = false; btn.textContent = 'Kopie anlegen'; return;
+    }
+    if (withNotes) await run(sb.from('notes').insert(rows.flatMap(r => notes.map(n => ({calendar_id: cid, event_id: r.id, title: n.title, body: n.text})))));
+    if (fails.length) toast(`Nicht kopiert: ${[...new Set(fails)].join(', ')}`);
+    act(cid, `hat „${e.title}“ ${days.length === 1 ? 'auf ' + fmt(days[0]) : days.length + '× (ab ' + fmt(days[0]) + ')'} kopiert`);
+    if (active !== 'all' && active !== cid) { active = cid; LS.set('active', cid); }
+    U.sel = U.cur = days[0];
+    dlg.close(); soon();
+  };
 }
 
 /* ---------- iCalendar ---------- */
