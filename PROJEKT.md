@@ -11,7 +11,8 @@ Anmeldung per E-Mail-Code ohne Passwort, Termine mit Adresse und Karten-Links, W
 Erinnerungen (per Push auch bei geschlossener App), Fotos, Dokumente (PDF/Office bis 10 MB), Notizen an Terminen, Kommentare, Listen,
 Notizen, Abstimmungen („Wann passt es allen?“), Aktivitäts-Feed, Feiertage pro Bundesland,
 ICS-Import/-Export, Kopieren von Terminen (auch auf mehrere Tage oder in andere Kalender), Listen und Notizen, Push-Benachrichtigungen bei neuen, geänderten
-und abgesagten Terminen (pro Kalender abschaltbar), Anzeige des Speicherplatzes.
+und abgesagten Terminen (pro Kalender abschaltbar), Anzeige des Speicherplatzes,
+Verbindung mit Claude als MCP-Connector (Termine, Listen und Notizen per Chat).
 
 ## Grundsätze
 - **Null Kosten:** nur kostenlose Stufen (Supabase Free, GitHub Pages, Gmail-SMTP).
@@ -31,6 +32,7 @@ und abgesagten Terminen (pro Kalender abschaltbar), Anzeige des Speicherplatzes.
 | Datenbank | `supabase/schema.sql` (idempotent, komplett neu ausführbar) |
 | Push | Datenbank-Trigger (Statement-Level, `pg_net`) → Edge Function `notify` → Web Push (VAPID) |
 | Erinnerungen | `pg_cron`-Job `pt_remind` jede Minute → `remind_tick()` → `notify` mit `op: REMIND`; Tabelle `reminders_sent` verhindert Doppelte |
+| Claude (MCP) | Edge Function `mcp` (Remote-MCP, zustandslos, `verify_jwt = false`) unter `…/functions/v1/mcp`; Anmeldung per OAuth 2.1 Server von Supabase Auth, Zustimmungsseite `oauth.html`/`oauth.js`; Abfragen laufen mit dem Zugang der Person, RLS gilt |
 | Mail | Gmail-SMTP mit App-Passwort, deutsche Vorlage `supabase/email-vorlage.html` |
 
 Wichtige Namen: Vault-Einträge `pt_notify_url`, `pt_hook_secret`; Function-Secrets
@@ -55,6 +57,11 @@ Der öffentliche VAPID-Schlüssel steht in `config.js`.
 - Repo-Name ist groß geschrieben („Primetime“), die Adresse der Seite also auch.
 - TimeTree hat keinen offiziellen Export; das inoffizielle Tool `timetree-exporter`
   (Python) erzeugt eine .ics-Datei.
+
+- Claude-Connector: Supabase leitet zur Zustimmung auf Site-URL + Pfad `/oauth.html` (Authentication → OAuth Server,
+  dynamische Registrierung an). Die Seite erlaubt nur Rückleitungen zu claude.ai/claude.com/anthropic.com oder localhost.
+  Die Function gibt bei fehlendem Zugang 401 mit `WWW-Authenticate … resource_metadata=…/mcp/.well-known/oauth-protected-resource` zurück.
+  Was Claude ändert, steht im Aktivitäts-Feed mit „(über Claude)“.
 
 ## Betrieb
 - Änderungen: Code ändern, testen, nach `main` pushen → nach 1–2 Minuten live.
