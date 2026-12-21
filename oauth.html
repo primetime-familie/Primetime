@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://jreagrgdlfjnfpejsdiy.supabase.co; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Zugriff erlauben – Primetime</title>
+<link rel="icon" href="icons/icon.svg?v=2" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+<style>
+.oa-list{margin:14px 0 4px;padding:0;list-style:none;display:grid;gap:8px}
+.oa-list li{display:flex;gap:10px;align-items:flex-start}
+.oa-list li::before{content:"✓";color:var(--tod);font-weight:800}
+.oa-who{font-size:14px;color:var(--mut);margin-top:10px}
+.oa-warn{background:#fdecea;color:#8a1c12;border-radius:14px;padding:12px 14px;margin-top:12px;font-size:14px}
+.oa-btns{display:grid;gap:8px;margin-top:16px}
+.oa-btns .pri{margin-top:0}
+.oa-btns .sec{min-height:50px;font-size:17px;font-weight:700;border:1.5px solid var(--line);background:var(--card)}
+.authbox form label{display:block;font-weight:600;margin:14px 0 6px}
+</style>
+</head>
+<body>
+<section class="auth"><div class="authbox" id="box"><div class="logo"><img class="mark" src="icons/icon.svg" alt="">Primetime</div><p>Einen Moment …</p></div></section>
+<script src="vendor/supabase-2.120.1.js"></script>
+<script src="config.js"></script>
+<script src="oauth.js"></script>
+</body>
+</html>
