@@ -117,6 +117,8 @@ async function refresh() {
 function setSync(ok) { const s = $('#sync'); s.classList.toggle('off', !ok); s.lastChild.textContent = ok ? 'Live' : 'Offline'; s.title = ok ? 'Mit allen Geräten verbunden' : 'Keine Verbindung – Änderungen werden nicht gespeichert'; }
 window.addEventListener('online', soon);
 window.addEventListener('offline', () => setSync(false));
+let lastDay = today();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') return; const t = today(); if (t !== lastDay) { if (U.sel === lastDay) U.sel = t; if (U.cur === lastDay) U.cur = t; lastDay = t; if (started) renderView(); } });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && started) { soon(); if (U.tab === 'aktivitaet') clearPush(); } });
 
 /* ---------- Wiederholungen ---------- */
@@ -181,7 +183,9 @@ for (const el of [$('#cals'), $('#sideCals')]) el.addEventListener('click', ev =
   const b = ev.target.closest('[data-cal]'); if (b) { active = b.dataset.cal; LS.set('active', active); render(); return; }
   if (ev.target.closest('[data-newcal]')) calDialog();
 });
-document.querySelectorAll('.newbtn,#fab').forEach(b => b.onclick = () => eventForm(null, U.tab === 'kalender' ? (U.mode === 'month' ? U.sel : U.cur) : today()));
+/* Neuer Termin startet heute – oder am gewählten Tag, wenn der in der Zukunft liegt */
+const newDay = () => { const d = U.tab === 'kalender' ? (U.mode === 'month' ? U.sel : U.cur) : today(); return d && d > today() ? d : today(); };
+document.querySelectorAll('.newbtn,#fab').forEach(b => b.onclick = () => eventForm(null, newDay()));
 $('#meBtn').onclick = () => profileDialog();
 $('#q').addEventListener('input', e => { U.q = e.target.value.trim(); renderView(); });
 
@@ -320,6 +324,16 @@ async function removeFiles(cid) {
 
 /* ---------- Termin anlegen / bearbeiten ---------- */
 let pendingPhotos = [], pendingDocs = [];
+/* Je Titel der zuletzt stattfindende Termin (als Vorlage für neue Termine) */
+function titleTemplates(cs) {
+  const ok = new Set(cs.map(c => c.id)), best = new Map();
+  for (const e of S.events) {
+    if (!ok.has(e.cal) || !e.title) continue;
+    const k = e.title.trim().toLowerCase(), b = best.get(k);
+    if (!b || e.start > b.start || (e.start === b.start && (e.ts || 0) > (b.ts || 0))) best.set(k, e);
+  }
+  return [...best.values()].sort((a, b) => b.start.localeCompare(a.start)).slice(0, 300);
+}
 function eventForm(e, date) {
   const edit = !!e;
   const cs = myCals().filter(c => canEdit(c.id));
@@ -330,7 +344,7 @@ function eventForm(e, date) {
   const lockCal = edit && (e.photos.length > 0 || (e.docs || []).length > 0);
   const mem = cid => cal(cid).members.map(m => `<label><input type="checkbox" name="pp" value="${esc(m.uid)}" ${e.people.includes(m.uid) ? 'checked' : ''}>${av(m.uid, 24)}${esc(user(m.uid).name)}</label>`).join('');
   openDlg(edit ? 'Termin bearbeiten' : 'Neuer Termin', `<form id="ef">
-  <label for="f-title">Titel</label><input id="f-title" required maxlength="200" value="${esc(e.title)}" placeholder="z. B. Kino mit den Kindern">
+  <label for="f-title">Titel</label><input id="f-title" required maxlength="200" value="${esc(e.title)}" placeholder="z. B. Kino mit den Kindern" ${edit ? '' : 'list="f-titles" autocomplete="off"'}>${edit ? '' : `<datalist id="f-titles">${titleTemplates(cs).map(x => `<option value="${esc(x.title)}">`).join('')}</datalist>`}
   <label for="f-cal">Kalender</label><select id="f-cal" ${lockCal ? 'disabled' : ''}>${cs.map(c => `<option value="${esc(c.id)}" ${c.id === e.cal ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>${lockCal ? '<p class="hint">Termine mit Fotos oder Dokumenten bleiben in ihrem Kalender.</p>' : ''}
   <div class="chk"><input type="checkbox" id="f-all" ${e.allDay ? 'checked' : ''}><label for="f-all" style="margin:0">Ganztägig</label></div>
   <div class="two"><div><label for="f-start">Beginn</label><input type="date" id="f-start" required value="${esc(e.start)}"></div><div class="tm"><label for="f-st">Uhrzeit</label><input type="time" id="f-st" value="${esc(e.startT)}"></div></div>
@@ -347,6 +361,32 @@ function eventForm(e, date) {
   <label>Dokumente</label><div id="f-docs"></div><button type="button" class="sec" id="addDoc" style="margin-top:8px">+ Dokument hinzufügen</button><p class="hint">PDF, Word, Excel, PowerPoint oder Text, bis 10 MB pro Datei.</p>
   </form>`, `<button class="sec" data-close>Abbrechen</button><button class="pri" id="saveEv">Speichern</button>`);
   const tm = () => dlg.querySelectorAll('.tm').forEach(x => x.style.visibility = $('#f-all').checked ? 'hidden' : 'visible'); tm();
+  // Datumsauswahl: Ende und „Bis“ nie vor dem Beginn
+  const mins = () => { const v = $('#f-start').value; $('#f-end').min = v; $('#f-until').min = v; }; mins();
+  $('#f-start').addEventListener('change', mins);
+  if (!edit) {
+    // Gleicher Name wie ein früherer Termin → Uhrzeit, Ort, Personen usw. übernehmen (Datum bleibt)
+    let applied = '';
+    const fill = () => {
+      const t = $('#f-title').value.trim().toLowerCase(); if (!t || t === applied) return;
+      const src = titleTemplates(cs).find(x => x.title.toLowerCase() === t); if (!src) return;
+      applied = t;
+      const st = $('#f-start').value || newDay();
+      if (src.cal !== $('#f-cal').value && cs.some(c => c.id === src.cal)) { $('#f-cal').value = src.cal; $('#f-cal').onchange(); }
+      $('#f-all').checked = !!src.allDay; tm();
+      $('#f-st').value = src.allDay ? '' : (src.startT || ''); $('#f-et').value = src.allDay ? '' : (src.endT || '');
+      const dur = src.end ? Math.round((parse(src.end) - parse(src.start)) / 864e5) : 0;
+      $('#f-end').value = dur > 0 ? ymd(addDays(parse(st), dur)) : '';
+      $('#f-loc').value = src.loc || ''; $('#f-addr').value = src.addr || '';
+      if (!$('#f-desc').value.trim()) $('#f-desc').value = src.desc || '';
+      $('#f-rem').value = src.remind || '';
+      const col = dlg.querySelector(`[name=col][value="${CSS.escape(src.color || '')}"]`); if (col) col.checked = true;
+      dlg.querySelectorAll('[name=pp]').forEach(i => { i.checked = (src.people || []).includes(i.value); });
+      toast(`Angaben von „${src.title}“ übernommen (${fmt(src.start)}) – Datum bleibt.`);
+    };
+    $('#f-title').addEventListener('change', fill);
+    $('#f-title').addEventListener('input', () => { if (titleTemplates(cs).some(x => x.title === $('#f-title').value.trim())) fill(); });
+  }
   $('#f-all').onchange = tm;
   $('#f-cal').onchange = () => { e.people = [...dlg.querySelectorAll('[name=pp]:checked')].map(i => i.value); $('#f-ppl').innerHTML = mem($('#f-cal').value); };
   const drawPh = async () => {
