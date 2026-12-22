@@ -81,7 +81,7 @@ async function run(p, ok) {
     return data ?? true;
   } catch (e) { console.error(e); toast(errMsg(e)); return null; }
 }
-const act = (cid, text) => sb.from('activity').insert({calendar_id: cid, text: text.slice(0, 290)}).then(() => {}, () => {});
+const act = (cid, text, ev, day) => sb.from('activity').insert({calendar_id: cid, text: text.slice(0, 290), ...(ev ? {event_id: ev} : {}), ...(day ? {day} : {})}).then(() => {}, () => {});
 
 /* ---------- Daten ---------- */
 const rowToEv = r => ({id: r.id, cal: r.calendar_id, title: r.title, start: r.start_date, end: r.end_date || '', allDay: r.all_day, startT: r.start_time, endT: r.end_time, loc: r.location, addr: r.address, desc: r.description, color: r.color, people: r.people || [], rec: r.rec, until: r.until || '', ex: r.exdates || [], remind: r.remind, photos: r.photos || [], docs: Array.isArray(r.docs) ? r.docs : [], comments: [], by: r.created_by, ts: Date.parse(r.created_at)});
@@ -102,7 +102,7 @@ async function load() {
   N.notes = no.map(n => ({id: n.id, cal: n.calendar_id, title: n.title, text: n.body, eventId: n.event_id || '', uid: n.user_id, ts: Date.parse(n.updated_at)}));
   N.lists = li.map(l => ({id: l.id, cal: l.calendar_id, name: l.name, items: it.filter(i => i.list_id === l.id).map(i => ({id: i.id, text: i.text, done: i.done, ts: i.created_at}))}));
   N.polls = po.map(p => ({id: p.id, cal: p.calendar_id, title: p.title, by: p.created_by, startT: p.start_time, closed: p.closed, options: op.filter(o => o.poll_id === p.id).map(o => ({id: o.id, date: o.day, votes: vo.filter(v => v.option_id === o.id).map(v => v.user_id)}))}));
-  N.activity = ac.map(a => ({ts: Date.parse(a.created_at), uid: a.user_id, cal: a.calendar_id, text: a.text}));
+  N.activity = ac.map(a => ({ts: Date.parse(a.created_at), uid: a.user_id, cal: a.calendar_id, text: a.text, ev: a.event_id || '', day: a.day || ''}));
   S = N; loaded = true;
   if (active !== 'all' && !cal(active)) active = 'all';
   LS.set('cache:' + S.me, S);
@@ -403,7 +403,7 @@ function eventForm(e, date) {
     if (!ok) { btn.disabled = false; btn.textContent = 'Speichern'; return; }
     if (removed.length) sb.storage.from('photos').remove(removed);
     if (removedDocs.length) sb.storage.from('docs').remove(removedDocs);
-    act(cid, `hat „${t}“ ${edit ? 'geändert' : 'eingetragen'}`);
+    act(cid, `hat „${t}“ ${edit ? 'geändert' : 'eingetragen'}`, id, st);
     if (edit) Object.assign(e, data); else { S.events.push({id, comments: [], by: S.me, ts: Date.now(), ...data}); U.sel = U.cur = st; }
     dlg.close(); render();
   };
@@ -447,22 +447,22 @@ function showEvent(id, date, keep) {
   `, `<button class="sec" id="icsOne">Exportieren</button>${anyEdit() ? `<button class="sec" id="cpy">Kopieren</button>` : ''}${ed ? `<button class="dan" id="del">Löschen</button><button class="pri" id="edt">Bearbeiten</button>` : ''}`);
   if (e.photos.length) photoUrls(e.photos).then(urls => { const b = $('#evPh'); if (b) b.innerHTML = urls.map((u, i) => u ? `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Foto ${i + 1} zu ${esc(e.title)}"></a>` : '<div class="ph"></div>').join(''); });
   if ((e.docs || []).length) docUrls(e.docs).then(urls => { const b = $('#evDocs'); if (b) b.innerHTML = e.docs.map((d, i) => `<a class="doc" ${urls[i] ? `href="${esc(urls[i])}" target="_blank" rel="noopener"` : ''}>${docIcon(d.name)}<span class="dn"><b>${esc(d.name)}</b><small>${fSize(d.size)} · ${esc(user(d.by).name)}</small></span><span class="open">Öffnen</span></a>`).join(''); });
-  const upd = (patch, msg) => run(sb.from('events').update(patch).eq('id', e.id)).then(r => { if (r) { act(e.cal, msg); } });
-  $('#cf').onsubmit = async ev => { ev.preventDefault(); const t = $('#cmt').value.trim(); if (!t) return; $('#cmt').value = ''; if (await run(sb.from('comments').insert({event_id: e.id, body: t}))) act(e.cal, `hat „${e.title}“ kommentiert`); };
+  const upd = (patch, msg) => run(sb.from('events').update(patch).eq('id', e.id)).then(r => { if (r) { act(e.cal, msg, e.id, date); } });
+  $('#cf').onsubmit = async ev => { ev.preventDefault(); const t = $('#cmt').value.trim(); if (!t) return; $('#cmt').value = ''; if (await run(sb.from('comments').insert({event_id: e.id, body: t}))) act(e.cal, `hat „${e.title}“ kommentiert`, e.id, date); };
   $('#join') && ($('#join').onclick = () => upd({people: [...e.people, S.me]}, `ist bei „${e.title}“ dabei`));
   $('#leave') && ($('#leave').onclick = () => upd({people: e.people.filter(p => p !== S.me)}, `hat für „${e.title}“ abgesagt`));
   dlg.querySelectorAll('[data-dc]').forEach(b => b.onclick = () => run(sb.from('comments').delete().eq('id', b.dataset.dc)));
-  $('#nn-s') && ($('#nn-s').onclick = async () => { const t = $('#nn-t').value.trim() || 'Notiz', x = $('#nn-x').value.trim(); if (await run(sb.from('notes').insert({calendar_id: e.cal, event_id: e.id, title: t, body: x}), 'Notiz angehängt')) act(e.cal, `hat eine Notiz an „${e.title}“ gehängt`); });
+  $('#nn-s') && ($('#nn-s').onclick = async () => { const t = $('#nn-t').value.trim() || 'Notiz', x = $('#nn-x').value.trim(); if (await run(sb.from('notes').insert({calendar_id: e.cal, event_id: e.id, title: t, body: x}), 'Notiz angehängt')) act(e.cal, `hat eine Notiz an „${e.title}“ gehängt`, e.id, date); });
   $('#nn-l') && ($('#nn-l').onclick = () => run(sb.from('notes').update({event_id: e.id}).eq('id', $('#nn-e').value), 'Notiz verknüpft'));
   dlg.querySelectorAll('[data-unlink]').forEach(b => b.onclick = () => run(sb.from('notes').update({event_id: null}).eq('id', b.dataset.unlink)));
   $('#edt') && ($('#edt').onclick = () => { openEv = null; eventForm(e); });
   $('#cpy') && ($('#cpy').onclick = () => { openEv = null; copyEvent(e, date); });
   $('#icsOne').onclick = () => download(e.title.replace(/[^\wäöüÄÖÜß -]/g, '').trim() + '.ics', ics([e]), 'text/calendar');
   $('#del') && ($('#del').onclick = () => {
-    const all = async () => { if (await run(sb.from('events').delete().eq('id', e.id), 'Termin gelöscht')) { act(e.cal, `hat „${e.title}“ gelöscht`); if (e.photos.length) sb.storage.from('photos').remove(e.photos); if ((e.docs || []).length) sb.storage.from('docs').remove(e.docs.map(d => d.path)); } };
+    const all = async () => { if (await run(sb.from('events').delete().eq('id', e.id), 'Termin gelöscht')) { act(e.cal, `hat „${e.title}“ gelöscht`, null, date); if (e.photos.length) sb.storage.from('photos').remove(e.photos); if ((e.docs || []).length) sb.storage.from('docs').remove(e.docs.map(d => d.path)); } };
     if (!rec) { confirmDlg('Termin löschen?', `„${e.title}“ wird für alle gelöscht, mit Kommentaren, Fotos und Dokumenten.`, 'Löschen', all); return; }
     openDlg('Wiederkehrenden Termin löschen', `<p>„${esc(e.title)}“ wiederholt sich. Was möchtest du löschen?</p>`, `<button class="sec" data-close>Abbrechen</button><button class="sec" id="d1">Nur am ${esc(fmt(date))}</button><button class="dan" id="dA">Ganze Serie</button>`);
-    $('#d1').onclick = async () => { dlg.close(); if (await run(sb.from('events').update({exdates: [...(e.ex || []), date]}).eq('id', e.id), 'Termin entfernt')) act(e.cal, `hat „${e.title}“ am ${fmt(date)} abgesagt`); };
+    $('#d1').onclick = async () => { dlg.close(); if (await run(sb.from('events').update({exdates: [...(e.ex || []), date]}).eq('id', e.id), 'Termin entfernt')) act(e.cal, `hat „${e.title}“ am ${fmt(date)} abgesagt`, e.id, date); };
     $('#dA').onclick = async () => { dlg.close(); await all(); };
   });
 }
@@ -517,7 +517,7 @@ function copyEvent(e, date) {
     }
     if (withNotes) await run(sb.from('notes').insert(rows.flatMap(r => notes.map(n => ({calendar_id: cid, event_id: r.id, title: n.title, body: n.text})))));
     if (fails.length) toast(`Nicht kopiert: ${[...new Set(fails)].join(', ')}`);
-    act(cid, `hat „${e.title}“ ${days.length === 1 ? 'auf ' + fmt(days[0]) : days.length + '× (ab ' + fmt(days[0]) + ')'} kopiert`);
+    act(cid, `hat „${e.title}“ ${days.length === 1 ? 'auf ' + fmt(days[0]) : days.length + '× (ab ' + fmt(days[0]) + ')'} kopiert`, rows[0].id, days[0]);
     if (active !== 'all' && active !== cid) { active = cid; LS.set('active', cid); }
     U.sel = U.cur = days[0];
     dlg.close(); soon();
@@ -667,9 +667,9 @@ function bindPolls() {
   v.querySelectorAll('[data-take]').forEach(b => b.onclick = async () => {
     const p = P(b.dataset.take), best = [...p.options].sort((a, b2) => b2.votes.length - a.votes.length)[0]; if (!best) return;
     const e = {cal: p.cal, title: p.title, start: best.date, end: '', startT: p.startT || '', endT: '', allDay: !p.startT, loc: '', addr: '', desc: 'Aus Abstimmung übernommen', color: '', people: [...best.votes], rec: 'none', until: '', ex: [], remind: '', photos: []};
-    if (!await run(sb.from('events').insert(evToRow(e)))) return;
+    const nid = uuid(); if (!await run(sb.from('events').insert({id: nid, ...evToRow(e)}))) return;
     await run(sb.from('polls').update({closed: true}).eq('id', p.id), 'Termin eingetragen');
-    act(p.cal, `hat „${p.title}“ auf ${fmt(best.date)} festgelegt`);
+    act(p.cal, `hat „${p.title}“ auf ${fmt(best.date)} festgelegt`, nid, best.date);
     U.cur = U.sel = best.date; location.hash = 'kalender';
   });
   $('#newPoll') && ($('#newPoll').onclick = () => {
@@ -697,10 +697,36 @@ function clearPush() {
   navigator.serviceWorker.getRegistration().then(wipe).catch(() => {});
   navigator.serviceWorker.ready.then(r => { (r.active || navigator.serviceWorker.controller)?.postMessage({clear: true}); wipe(r); }).catch(() => {});
 }
+/* Wohin führt ein Eintrag? Termin → Kalendertag, sonst Listen/Notizen/Abstimmungen */
+function feedTarget(x) {
+  let ev = x.ev ? S.events.find(e => e.id === x.ev) : null;
+  const m = /„([^“]+)“/.exec(x.text);
+  if (!ev && !x.day && m && !/Liste|Notiz „|Abstimmung|abgehakt|Einträge zu/.test(x.text)) ev = S.events.find(e => e.cal === x.cal && e.title === m[1]);
+  if (ev || x.day) {
+    let day = x.day;
+    if (!day && ev) { const nx = (!ev.rec || ev.rec === 'none') ? null : occ(today(), ymd(addDays(parse(today()), 400)), true).find(o => o.e.id === ev.id); day = nx ? nx.date : ev.start; }
+    return {day, ev: ev ? ev.id : ''};
+  }
+  if (/Liste|abgehakt|Einträge zu/.test(x.text)) return {tab: 'listen'};
+  if (/Notiz/.test(x.text)) return {tab: 'notizen'};
+  if (/Abstimmung/.test(x.text)) return {tab: 'umfragen'};
+  return null;
+}
 function renderFeed() {
   const a = S.activity.filter(x => shown(x.cal)).slice(0, 80);
-  return `<div class="bar"><h2>Was ist neu?</h2></div><div class="feed" style="max-width:720px">${a.map(x => `<div class="item">${av(x.uid)}<div style="flex:1"><div><b>${esc(user(x.uid).name)}</b> ${esc(x.text)}</div><div class="s">${esc(cal(x.cal)?.name || '')} · ${ago(x.ts)}</div></div></div>`).join('') || '<p class="empty">Noch keine Aktivität.</p>'}</div>`;
+  return `<div class="bar"><h2>Was ist neu?</h2></div><div class="feed" style="max-width:720px">${a.map(x => { const g = feedTarget(x);
+    const attrs = g ? (g.tab ? `data-go-tab="${g.tab}"` : `data-go-day="${esc(g.day)}" data-go-ev="${esc(g.ev)}"`) : '';
+    return `<${g ? 'button' : 'div'} class="item${g ? ' go' : ''}" ${attrs}>${av(x.uid)}<div style="flex:1"><div><b>${esc(user(x.uid).name)}</b> ${esc(x.text)}</div><div class="s">${esc(cal(x.cal)?.name || '')} · ${ago(x.ts)}${g && g.day ? ' · ' + esc(fmt(g.day)) : ''}</div></div>${g ? '<span class="chev" aria-hidden="true">›</span>' : ''}</${g ? 'button' : 'div'}>`; }).join('') || '<p class="empty">Noch keine Aktivität.</p>'}</div>`;
 }
+/* Antippen eines Eintrags unter „Neues“: zum Kalendertag springen und den Termin kurz hervorheben */
+$('#view').addEventListener('click', ev => {
+  const b = ev.target.closest('.feed [data-go-day],.feed [data-go-tab]'); if (!b) return;
+  if (b.dataset.goTab) { location.hash = b.dataset.goTab; return; }
+  U.mode = 'day'; U.sel = U.cur = b.dataset.goDay;
+  if (U.tab === 'kalender') render(); else location.hash = 'kalender';
+  const id = b.dataset.goEv;
+  if (id) setTimeout(() => { const all = [...document.querySelectorAll(`#view [data-ev="${CSS.escape(id)}"]`)].filter(x => !x.classList.contains('g')), el = all.find(x => x.dataset.d === U.sel) || all[0]; if (el) { el.scrollIntoView({block: 'center', behavior: 'smooth'}); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 2200); } }, 120);
+});
 
 /* ---------- Gruppen & Einstellungen ---------- */
 let installEvt = null;

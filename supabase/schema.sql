@@ -583,3 +583,9 @@ begin
 end $$;
 revoke execute on function public.pt_before_user_created(jsonb) from public, anon, authenticated;
 grant execute on function public.pt_before_user_created(jsonb) to supabase_auth_admin;
+
+-- =====================================================================
+-- Version 4: „Neues“ führt zum Termin – Aktivität merkt sich Termin und Tag
+-- =====================================================================
+alter table public.activity add column if not exists event_id uuid;
+alter table public.activity add column if not exists day date;
