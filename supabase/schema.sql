@@ -589,3 +589,42 @@ grant execute on function public.pt_before_user_created(jsonb) to supabase_auth_
 -- =====================================================================
 alter table public.activity add column if not exists event_id uuid;
 alter table public.activity add column if not exists day date;
+
+-- =====================================================================
+-- Version 5: Mehrere Änderungen einer Person → eine Benachrichtigung
+-- Zählt je Person und Kalender die Änderungen der letzten 30 Minuten (gleitend).
+-- Nur die Server-Funktion „notify“ (service_role) liest und schreibt hier.
+-- =====================================================================
+create table if not exists public.notify_batches (
+  actor       uuid not null,
+  calendar_id uuid not null references public.calendars on delete cascade,
+  ins         int not null default 0,
+  upd         int not null default 0,
+  del         int not null default 0,
+  titles      text[] not null default '{}',
+  last_at     timestamptz not null default now(),
+  primary key (actor, calendar_id)
+);
+alter table public.notify_batches enable row level security;
+revoke all on public.notify_batches from anon, authenticated;
+
+create or replace function public.bump_notify_batch(p_actor uuid, p_cal uuid, p_ins int, p_upd int, p_del int, p_titles text[])
+returns public.notify_batches language plpgsql security definer set search_path = '' as $$
+declare r public.notify_batches;
+begin
+  insert into public.notify_batches as b (actor, calendar_id, ins, upd, del, titles, last_at)
+  values (p_actor, p_cal, p_ins, p_upd, p_del, p_titles[1:5], now())
+  on conflict (actor, calendar_id) do update set
+    ins    = case when b.last_at > now() - interval '30 minutes' then b.ins + excluded.ins else excluded.ins end,
+    upd    = case when b.last_at > now() - interval '30 minutes' then b.upd + excluded.upd else excluded.upd end,
+    del    = case when b.last_at > now() - interval '30 minutes' then b.del + excluded.del else excluded.del end,
+    titles = case when b.last_at > now() - interval '30 minutes'
+                  then (select coalesce(array_agg(t order by o), '{}') from (select t, min(o) as o from unnest(excluded.titles || b.titles) with ordinality as x(t, o)
+                        group by t order by min(o) limit 5) y) else excluded.titles end,
+    last_at = now()
+  returning * into r;
+  delete from public.notify_batches where last_at < now() - interval '1 day';
+  return r;
+end $$;
+revoke execute on function public.bump_notify_batch(uuid, uuid, int, int, int, text[]) from public, anon, authenticated;
+grant execute on function public.bump_notify_batch(uuid, uuid, int, int, int, text[]) to service_role;

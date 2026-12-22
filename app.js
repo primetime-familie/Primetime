@@ -1060,7 +1060,7 @@ async function start(session) {
   if (evp) LS.set('openEv', {ev: evp, d: qp.get('d') || ''});
   if (inv || evp) history.replaceState(null, '', location.pathname + location.hash);
   if (inv) LS.set('invite', inv);
-  navigator.serviceWorker?.addEventListener('message', m => { const d = m.data || {}; if (d.ev && started) { if (S.events.some(x => x.id === d.ev)) { if (dlg.open) dlg.close(); showEvent(d.ev, d.d || undefined); } else soon(); } });
+  navigator.serviceWorker?.addEventListener('message', m => { const d = m.data || {}; if (d.tab && started && !d.ev) { if (dlg.open) dlg.close(); if (location.hash !== '#' + d.tab) location.hash = d.tab; else { clearPush(); soon(); } return; } if (d.ev && started) { if (S.events.some(x => x.id === d.ev)) { if (dlg.open) dlg.close(); showEvent(d.ev, d.d || undefined); } else soon(); } });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   sb.auth.onAuthStateChange((ev, session) => {
     if (session && (ev === 'SIGNED_IN' || ev === 'INITIAL_SESSION')) setTimeout(() => start(session), 0);

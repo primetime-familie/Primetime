@@ -7,7 +7,7 @@ import {createClient} from 'npm:@supabase/supabase-js@2';
 
 type Row = {id: string; calendar_id: string; title: string; start_date: string; end_date: string | null; all_day: boolean;
   start_time: string; end_time: string; location: string; address: string; rec: string; until: string | null; exdates: string[]};
-type Msg = {title: string; body: string; ev?: string; d?: string; tag: string; ttl?: number};
+type Msg = {title: string; body: string; ev?: string; d?: string; tag: string; ttl?: number; renotify?: boolean; tab?: string};
 
 const env = (k: string) => Deno.env.get(k) ?? '';
 webpush.setVapidDetails(env('VAPID_SUBJECT'), env('VAPID_PUBLIC_KEY'), env('VAPID_PRIVATE_KEY'));
@@ -147,8 +147,8 @@ async function remind(): Promise<Response> {
 
 type Sub = {endpoint: string; p256dh: string; auth: string};
 function push(s: Sub, m: Msg, ttl: number, urgency: 'normal' | 'high'): Promise<boolean> {
-  const {title, body, ev, d, tag} = m;
-  return webpush.sendNotification({endpoint: s.endpoint, keys: {p256dh: s.p256dh, auth: s.auth}}, JSON.stringify({title, body, ev, d, tag}), {TTL: ttl, urgency})
+  const {title, body, ev, d, tag, renotify, tab} = m;
+  return webpush.sendNotification({endpoint: s.endpoint, keys: {p256dh: s.p256dh, auth: s.auth}}, JSON.stringify({title, body, ev, d, tag, renotify, tab}), {TTL: ttl, urgency})
     .then(() => true)
     .catch(async (e: {statusCode?: number}) => {
       // Gerät abgemeldet oder App gelöscht: Eintrag entfernen
@@ -184,17 +184,29 @@ Deno.serve(async (req) => {
   const perUser = new Map<string, Msg[]>();
   for (const c of cals || []) {
     const list = byCal.get(c.id)!;
+    // Änderungen dieser Person in diesem Kalender zählen (gleitend 30 Minuten) → nur EINE Benachrichtigung,
+    // die bei jeder weiteren Änderung still aktualisiert wird
+    const isCancel = (r: {n?: Row; o?: Row}) => p.op === 'DELETE' || (p.op === 'UPDATE' && (r.n!.exdates || []).some((x) => !(r.o!.exdates || []).includes(x)));
+    const k = {ins: p.op === 'INSERT' ? list.length : 0, del: list.filter(isCancel).length, upd: 0};
+    k.upd = list.length - k.ins - k.del;
+    const titles = [...new Set(list.map((r) => (r.n || r.o)!.title))];
+    const {data: b, error: e4} = await db.rpc('bump_notify_batch', {p_actor: p.actor, p_cal: c.id, p_ins: k.ins, p_upd: k.upd, p_del: k.del, p_titles: titles});
+    if (e4) console.error('batch', e4.message);
+    const bb = (Array.isArray(b) ? b[0] : b) as {ins: number; upd: number; del: number; titles: string[]} | null;
+    const tot = bb ? bb.ins + bb.upd + bb.del : list.length;
+    const tag = 'b-' + p.actor + '-' + c.id;
     let msgs: Msg[];
-    if (p.op === 'INSERT' && list.length > 3) {
-      msgs = [{title: `🗓️ ${list.length} neue Termine · ${c.name}`, body: `${who} hat ${list.length} Termine eingetragen`, tag: 'bulk-' + c.id}];
-    } else if (p.op === 'DELETE' && list.length > 3) {
-      msgs = [{title: `❌ ${list.length} Termine gelöscht · ${c.name}`, body: `${who} hat ${list.length} Termine gelöscht`, tag: 'bulk-' + c.id}];
+    if (tot <= 1 && list.length === 1) {
+      const r = list[0];
+      const one: Msg = p.op === 'INSERT' ? {title: `🗓️ Neuer Termin · ${c.name}`, body: `${who} hat eingetragen: ${cut(r.n!.title)} · ${when(r.n!)}`, ev: r.n!.id, d: r.n!.start_date, tag: ''}
+        : p.op === 'DELETE' ? {title: `❌ Termin abgesagt · ${c.name}`, body: `${who} hat abgesagt: ${cut(r.o!.title)} · ${when(r.o!)}`, tag: ''}
+        : changed(r.n!, r.o!, who, c.name);
+      msgs = [{...one, tag, renotify: true}];
     } else {
-      msgs = list.map((r) => {
-        if (p.op === 'INSERT') return {title: `🗓️ Neuer Termin · ${c.name}`, body: `${who} hat eingetragen: ${cut(r.n!.title)} · ${when(r.n!)}`, ev: r.n!.id, d: r.n!.start_date, tag: 'ev-' + r.n!.id};
-        if (p.op === 'DELETE') return {title: `❌ Termin abgesagt · ${c.name}`, body: `${who} hat abgesagt: ${cut(r.o!.title)} · ${when(r.o!)}`, tag: 'ev-' + r.o!.id};
-        return changed(r.n!, r.o!, who, c.name);
-      });
+      const s = bb || {...k, titles};
+      const parts = [s.ins ? `${s.ins} neu` : '', s.upd ? `${s.upd} geändert` : '', s.del ? `${s.del} abgesagt` : ''].filter(Boolean);
+      const names = (s.titles || []).slice(0, 3).map((t) => cut(t, 30)).join(', ') + ((s.titles || []).length > 3 ? ' …' : '');
+      msgs = [{title: `🗓️ ${tot} Änderungen · ${c.name}`, body: `${who}: ${parts.join(', ')}${names ? ' – ' + names : ''}`, tag, renotify: false, tab: 'aktivitaet'}];
     }
     for (const m of mem || []) {
       if (m.calendar_id !== c.id || m.user_id === p.actor) continue;
@@ -215,9 +227,7 @@ Deno.serve(async (req) => {
   for (const [key, msgs] of perUser) {
     const [uid, cid] = key.split('|');
     if (off.get(uid)?.has(cid)) continue;
-    const list = msgs.length > 4
-      ? [{title: `🗓️ ${msgs.length} Termin-Änderungen`, body: `${who} hat mehrere Termine bearbeitet`, tag: 'bulk-' + cid}]
-      : msgs;
+    const list = msgs;
     for (const s of (subs || []).filter((x) => x.user_id === uid)) {
       for (const m of list) jobs.push(push(s, m, 86400, 'normal').then((ok) => { if (ok) sent++; }));
     }
