@@ -15,6 +15,7 @@ const MON = ['Januar','Februar','März','April','Mai','Juni','Juli','August','Se
 const WD = ['Mo','Di','Mi','Do','Fr','Sa','So'];
 const fD = new Intl.DateTimeFormat('de-DE', {weekday:'short', day:'numeric', month:'long'});
 const fDL = new Intl.DateTimeFormat('de-DE', {weekday:'long', day:'numeric', month:'long', year:'numeric'});
+const fDLs = new Intl.DateTimeFormat('de-DE', {weekday:'long', day:'numeric', month:'long'});
 const fmt = s => fD.format(parse(s));
 const COLORS = ['#ff6b57','#2f9bff','#22a06b','#f5a524','#a259ff','#ff4d9a','#14b8c4','#6b7280'];
 const ROLES = {admin:'Admin', member:'Mitglied', viewer:'Nur lesen'};
@@ -50,9 +51,16 @@ const canEdit = cid => ['admin','member'].includes(role(cid));
 const isAdmin = cid => role(cid) === 'admin';
 const anyEdit = () => myCals().some(c => canEdit(c.id));
 const av = (id, sz) => { const u = user(id); return `<span class="av" style="background:${esc(u.color)}${sz ? `;width:${sz}px;height:${sz}px` : ''}" title="${esc(u.name)}">${esc((u.name || '?').slice(0, 1).toUpperCase())}</span>`; };
+const greet = d => d === today() ? 'Heute' : d === rel(1) ? 'Morgen' : '';
 const evColor = e => e.color || cal(e.cal)?.color || '#888';
 const mapQ = e => (e.addr || e.loc || '').trim();
-const mapLinks = q => { const u = encodeURIComponent(q); return [['https://www.google.com/maps/search/?api=1&query=' + u, 'Google Maps'], ['https://maps.apple.com/?q=' + u, 'Apple Karten'], ['https://www.google.com/maps/dir/?api=1&destination=' + u, 'Route planen'], ['https://www.openstreetmap.org/search?query=' + u, 'OpenStreetMap']].map(([h, n]) => `<a class="mapb" href="${h}" target="_blank" rel="noopener">${n}</a>`).join(''); };
+const mapLinks = q => {
+  const u = encodeURIComponent(q), a = ([h, n]) => `<a class="mapb" href="${h}" target="_blank" rel="noopener">${n}</a>`;
+  const G = 'https://www.google.com/maps/search/?api=1&query=' + u, GR = 'https://www.google.com/maps/dir/?api=1&destination=' + u, A = 'https://maps.apple.com/?q=' + u, AR = 'https://maps.apple.com/?daddr=' + u, O = ['https://www.openstreetmap.org/search?query=' + u, 'OpenStreetMap'];
+  const main = isIOS ? [[A, 'Karte öffnen'], [AR, 'Route planen']] : [[G, 'Karte öffnen'], [GR, 'Route planen']];
+  const rest = isIOS ? [[G, 'Google Maps'], [GR, 'Google-Route'], O] : [[A, 'Apple Karten'], O];
+  return `<div class="maps">${main.map(a).join('')}</div><details class="morem"><summary>Andere Karten</summary><div class="maps">${rest.map(a).join('')}</div></details>`;
+};
 const ago = ts => { const m = Math.round((Date.now() - ts) / 6e4); if (m < 1) return 'gerade eben'; if (m < 60) return `vor ${m} Min.`; const h = Math.round(m / 60); if (h < 24) return `vor ${h} Std.`; const d = Math.round(h / 24); return d === 1 ? 'gestern' : `vor ${d} Tagen`; };
 const nowHM = () => { const n = new Date(); return pad(n.getHours()) + ':' + pad(n.getMinutes()); };
 
@@ -164,30 +172,49 @@ const hol = d => holidays(+d.slice(0, 4))[d];
 
 /* ---------- Symbole & Kopf ---------- */
 const TABS = [['kalender','Kalender'],['listen','Listen'],['notizen','Notizen'],['umfragen','Abstimmungen'],['aktivitaet','Aktivität'],['gruppen','Gruppen & Einstellungen']];
-const IC = {kalender:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>',listen:'<path d="M10 6h10M10 12h10M10 18h10"/><path d="M4 6l1.2 1.2L7.5 5M4 12l1.2 1.2L7.5 11M4 18l1.2 1.2L7.5 17"/>',notizen:'<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>',umfragen:'<path d="M5 20V11M12 20V4M19 20v-6"/>',aktivitaet:'<path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21a2 2 0 0 0 4 0"/>',gruppen:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.6a5 5 0 0 1 5.5 5.4"/>',clock:'<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',lock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'};
+const IC = {kalender:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>',listen:'<path d="M10 6h10M10 12h10M10 18h10"/><path d="M4 6l1.2 1.2L7.5 5M4 12l1.2 1.2L7.5 11M4 18l1.2 1.2L7.5 17"/>',notizen:'<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>',umfragen:'<path d="M5 20V11M12 20V4M19 20v-6"/>',aktivitaet:'<path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21a2 2 0 0 0 4 0"/>',gruppen:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.6a5 5 0 0 1 5.5 5.4"/>',clock:'<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',mehr:'<path d="M4 7h16M4 12h16M4 17h16"/>',pin:'<path d="M12 21s7-6 7-11a7 7 0 0 0-14 0c0 5 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/>',rep:'<path d="M4 11a8 8 0 0 1 14-4l2 2M20 5v4h-4M20 13a8 8 0 0 1-14 4l-2-2M4 19v-4h4"/>',einladen:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M19 8v6M16 11h6"/>',regler:'<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',plus:'<path d="M12 5v14M5 12h14"/>',lock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'};
 const icon = k => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>`;
 const LOGO = '<img class="mark" src="icons/icon.svg" alt="">';
-const SHORT = {kalender:'Kalender',listen:'Listen',notizen:'Notizen',umfragen:'Umfragen',aktivitaet:'Neues',gruppen:'Gruppen'};
+/* Handy: drei Menüpunkte, alles Weitere liegt unter „Mehr“; „Neues“ steckt in der Glocke */
+const PHONE = [['kalender','Kalender'],['listen','Listen'],['mehr','Mehr']];
+const SUB = ['notizen','umfragen','gruppen','einstellungen'];
+const isTab = h => h === 'mehr' || h === 'einstellungen' || TABS.some(t => t[0] === h);
+const pollsWaiting = () => S.polls.filter(p => shown(p.cal) && canEdit(p.cal) && !p.closed && !p.options.some(o => o.votes.includes(S.me))).length;
+/* Neue Einträge der anderen seit dem letzten Öffnen von „Neues“ (pro Gerät gemerkt) */
+function unseen() {
+  const k = 'seen:' + S.me; let t = LS.get(k, 0);
+  if (!t) { if (!loaded) return 0; t = Date.now(); LS.set(k, t); }
+  return S.activity.filter(a => a.ts > t && a.uid !== S.me && shown(a.cal)).length;
+}
 
 function renderTop() {
   $('#nav').innerHTML = TABS.map(([k, n]) => `<a href="#${k}" class="${U.tab === k ? 'on' : ''}">${icon(k)}${n}</a>`).join('');
-  $('#tabbar').innerHTML = TABS.map(([k]) => `<a href="#${k}" class="${U.tab === k ? 'on' : ''}" ${U.tab === k ? 'aria-current="page"' : ''}>${icon(k)}${SHORT[k]}</a>`).join('');
+  const cur = SUB.includes(U.tab) ? 'mehr' : U.tab, wait = pollsWaiting(), news = unseen();
+  $('#app').dataset.tab = U.tab;
+  $('#tabbar').innerHTML = PHONE.map(([k, n]) => `<a href="#${k}" class="${cur === k ? 'on' : ''}" ${cur === k ? 'aria-current="page"' : ''}>${icon(k)}${n}${k === 'mehr' && wait ? `<em class="bdg" aria-label="${wait} offen">${wait}</em>` : ''}</a>`).join('');
+  const back = SUB.includes(U.tab) ? ['mehr', 'Mehr'] : U.tab === 'aktivitaet' ? ['kalender', 'Kalender'] : null;
+  $('#ptitle').innerHTML = back ? `<a class="back" href="#${back[0]}" aria-label="Zurück zu ${back[1]}"><span aria-hidden="true">‹</span>${back[1]}</a>` : U.tab === 'kalender' ? `Hallo ${esc(user(S.me).name)}` : U.tab === 'mehr' ? 'Mehr' : 'Primetime';
+  $('#bell').innerHTML = icon('aktivitaet') + (news ? `<em class="bdg">${news > 9 ? '9+' : news}</em>` : '');
+  $('#bell').setAttribute('aria-label', news ? `Neues, ${news} ungelesen` : 'Neues');
   $('#meBtn').innerHTML = av(S.me) + `<span>${esc(user(S.me).name)}</span>`;
   const cs = myCals();
   $('#cals').innerHTML = `<button class="chip ${active === 'all' ? 'on' : ''}" data-cal="all">Alle</button>` + cs.map(c => `<button class="chip ${active === c.id ? 'on' : ''}" data-cal="${esc(c.id)}"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}</button>`).join('') + `<button class="chip" data-newcal>+ Kalender</button>`;
   $('#sideCals').innerHTML = `<button class="cal ${active === 'all' ? 'on' : ''}" data-cal="all"><span class="dot" style="background:var(--tod)"></span>Alle Kalender</button>` + cs.map(c => `<button class="cal ${active === c.id ? 'on' : ''}" data-cal="${esc(c.id)}"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}<span class="tag">${ROLES[role(c.id)]}</span></button>`).join('') + `<button class="cal" data-newcal>+ Neuer Kalender</button>`;
-  document.querySelectorAll('.newbtn,#fab').forEach(b => b.hidden = !anyEdit());
+  document.querySelectorAll('.newbtn').forEach(b => b.hidden = !anyEdit());
 }
-for (const el of [$('#nav'), $('#tabbar')]) el.addEventListener('click', ev => { if (ev.target.closest('a[href="#aktivitaet"]')) setTimeout(clearPush, 50); });
+for (const el of [$('#nav'), $('#bell')]) el.addEventListener('click', ev => { if (ev.target.closest('a[href="#aktivitaet"]')) setTimeout(clearPush, 50); });
 for (const el of [$('#cals'), $('#sideCals')]) el.addEventListener('click', ev => {
   const b = ev.target.closest('[data-cal]'); if (b) { active = b.dataset.cal; LS.set('active', active); render(); return; }
   if (ev.target.closest('[data-newcal]')) calDialog();
 });
 /* Neuer Termin startet heute – oder am gewählten Tag, wenn der in der Zukunft liegt */
 const newDay = () => { const d = U.tab === 'kalender' ? (U.mode === 'month' ? U.sel : U.cur) : today(); return d && d > today() ? d : today(); };
-document.querySelectorAll('.newbtn,#fab').forEach(b => b.onclick = () => eventForm(null, newDay()));
+document.querySelectorAll('.newbtn').forEach(b => b.onclick = () => eventForm(null, newDay()));
 $('#meBtn').onclick = () => profileDialog();
 $('#q').addEventListener('input', e => { U.q = e.target.value.trim(); renderView(); });
+const searchMode = on => $('.top').classList.toggle('searching', on);
+$('#sBtn').onclick = () => { searchMode(true); $('#q').focus(); };
+$('#q').addEventListener('blur', () => { if (!U.q) searchMode(false); });
 
 /* ---------- Kalender ---------- */
 function shift(n) {
@@ -204,7 +231,7 @@ function evItem(o) {
 }
 function agenda(d) {
   const list = onDay(occ(d, d), d), h = hol(d);
-  return `<div class="panel"><h3>${esc(fDL.format(parse(d)))}</h3>${h ? `<p class="hol" style="margin:0 0 8px">${esc(h)}</p>` : ''}${list.map(evItem).join('') || '<p class="empty">Noch nichts geplant.</p>'}${anyEdit() ? `<button class="pri" data-new="${esc(d)}" style="width:100%">+ Termin am ${esc(fmt(d))}</button>` : ''}</div>`;
+  return `<div class="panel agenda"><h3>${greet(d) ? `${greet(d)} <small>${esc(fDLs.format(parse(d)))}</small>` : esc(fDLs.format(parse(d)))}</h3>${h ? `<p class="hol" style="margin:0 0 8px">${esc(h)}</p>` : ''}${list.map(evItem).join('') || '<p class="empty">Noch nichts geplant.</p>'}${anyEdit() ? `<button class="addday" data-new="${esc(d)}">${icon('plus')}Termin an diesem Tag</button>` : ''}</div>`;
 }
 function upcoming() {
   const list = occ(today(), rel(14)).slice(0, 6);
@@ -237,7 +264,8 @@ function renderCal() {
     let cells = '';
     for (let i = 0; i < 42; i++) {
       const d = addDays(start, i), s = ymd(d), evs = onDay(list, s), h = hol(s);
-      cells += `<div class="cell ${d.getMonth() !== c.getMonth() ? 'out' : ''} ${i % 7 > 4 ? 'we' : ''} ${s === today() ? 'tod' : ''} ${s === U.sel ? 'sel' : ''}" role="button" tabindex="0" data-day="${s}" aria-label="${esc(fDL.format(d))}, ${evs.length} Termine"><span class="num">${d.getDate()}</span>${h ? `<span class="hol">${esc(h)}</span>` : ''}${evs.slice(0, 3).map(o => `<span class="ev" style="--c:${esc(evColor(o.e))}">${o.e.allDay || !o.e.startT ? '' : esc(o.e.startT) + ' '}${esc(o.e.title)}</span>`).join('')}${evs.length > 3 ? `<span class="more">+${evs.length - 3}</span>` : ''}</div>`;
+      const wk = addDays(d, -(i % 7)), spare = i > 6 && wk.getMonth() !== c.getMonth(); // ganze Woche im Folgemonat
+      cells += `<div class="cell ${spare ? 'spare' : ''} ${d.getMonth() !== c.getMonth() ? 'out' : ''} ${i % 7 > 4 ? 'we' : ''} ${s === today() ? 'tod' : ''} ${s === U.sel ? 'sel' : ''}" role="button" tabindex="0" data-day="${s}" aria-label="${esc(fDL.format(d))}, ${evs.length} Termine"><span class="num">${d.getDate()}</span>${h ? `<span class="hol">${esc(h)}</span>` : ''}<div class="evs">${evs.slice(0, 3).map(o => `<span class="ev" style="--c:${esc(evColor(o.e))}">${o.e.allDay || !o.e.startT ? '' : esc(o.e.startT) + ' '}${esc(o.e.title)}</span>`).join('')}${evs.length > 3 ? `<span class="more">+${evs.length - 3}</span>` : ''}</div></div>`;
     }
     body = `<div class="layout"><div><div class="month">${WD.map(w => `<div class="wd">${w}</div>`).join('')}${cells}</div></div><div>${agenda(U.sel)}<div style="height:16px"></div>${upcoming()}</div></div>`;
   } else if (U.mode === 'week') {
@@ -250,7 +278,7 @@ function renderCal() {
     title = fDL.format(c);
     body = `<div class="layout"><div>${agenda(U.cur)}</div><div>${upcoming()}</div></div>`;
   }
-  return glance() + `<div class="bar"><h2>${esc(title)}</h2><div class="seg">${[['month','Monat'],['week','Woche'],['day','Tag']].map(([k, n]) => `<button class="${U.mode === k ? 'on' : ''}" data-mode="${k}">${n}</button>`).join('')}</div><div class="navg"><button data-nav="-1" aria-label="Zurück">‹</button><button data-nav="0">Heute</button><button data-nav="1" aria-label="Weiter">›</button></div></div>${body}`;
+  return glance() + `<div class="bar calbar"><h2>${esc(title)}</h2><div class="seg">${[['month','Monat'],['week','Woche'],['day','Tag']].map(([k, n]) => `<button class="${U.mode === k ? 'on' : ''}" data-mode="${k}">${n}</button>`).join('')}</div><div class="navg"><button data-nav="-1" aria-label="Zurück">‹</button><button class="nowb" data-nav="0">Heute</button><button data-nav="1" aria-label="Weiter">›</button></div><select id="calPick" aria-label="Kalender auswählen"><option value="all">Alle Kalender</option>${myCals().map(x => `<option value="${esc(x.id)}" ${active === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>${body}`;
 }
 function renderSearch() {
   const q = U.q.toLowerCase(), y = new Date().getFullYear();
@@ -262,8 +290,9 @@ function renderSearch() {
 
 /* ---------- Dialoge ---------- */
 const dlg = $('#dlg');
-function openDlg(title, body, foot) {
-  dlg.innerHTML = `<div class="dh"><h2>${title}</h2><button class="sec" data-close aria-label="Schließen">✕</button></div><div class="db">${body}</div>${foot ? `<div class="df">${foot}</div>` : ''}`;
+function openDlg(title, body, foot, page) {
+  dlg.className = page ? 'page' : '';
+  dlg.innerHTML = `<div class="dh">${page ? `<button class="lk" data-close>‹ Zurück</button><h2>${title}</h2>${page.right || '<span></span>'}` : `<h2>${title}</h2><button class="sec" data-close aria-label="Schließen">✕</button>`}</div><div class="db">${body}</div>${foot ? `<div class="df">${foot}</div>` : ''}`;
   dlg.querySelectorAll('[data-close]').forEach(b => b.onclick = () => dlg.close());
   if (!dlg.open) dlg.showModal();
 }
@@ -457,19 +486,19 @@ function showEvent(id, date, keep) {
   const dur = Math.round((parse(e.end || e.start) - parse(e.start)) / 864e5), endD = ymd(addDays(parse(date), dur));
   const notes = S.notes.filter(n => n.eventId === e.id), free = S.notes.filter(n => !n.eventId && n.cal === e.cal);
   const draft = keep ? $('#cmt')?.value || '' : '';
-  openDlg(`<span class="dot" style="display:inline-block;background:${esc(evColor(e))};margin-right:8px"></span>${esc(e.title)}`, `
-  <div class="meta">
-   <div><b>Wann</b><span>${esc(fDL.format(parse(date)))}${endD !== date ? ' bis ' + esc(fDL.format(parse(endD))) : ''}<br>${esc(timeText(e))}</span></div>
-   ${rec ? `<div><b>Wiederholt</b><span>${REC[e.rec]}${e.until ? ' bis ' + esc(fmt(e.until)) : ''}</span></div>` : ''}
-   ${e.loc ? `<div><b>Ort</b><span>${esc(e.loc)}</span></div>` : ''}
-   ${e.addr ? `<div><b>Adresse</b><span style="white-space:pre-wrap">${esc(e.addr)}</span></div>` : ''}
-   ${mapQ(e) ? `<div><b>Karte</b><span class="maps">${mapLinks(mapQ(e))}</span></div>` : ''}
-   <div><b>Kalender</b><span>${esc(c.name)}</span></div>
-   ${e.remind !== '' && e.remind != null ? `<div><b>Erinnerung</b><span>${REM[e.remind]}</span></div>` : ''}
-   <div><b>Dabei</b><span class="ppl">${e.people.map(p => `<span class="chip" style="min-height:34px">${av(p, 22)}${esc(user(p).name)}</span>`).join('') || 'Noch niemand'}</span></div>
-   <div><b>Erstellt von</b><span>${esc(user(e.by).name)}</span></div>
+  const line = (ic, main, sub, extra) => `<div class="dr">${icon(ic)}<div><b>${main}</b>${sub ? `<span>${sub}</span>` : ''}${extra || ''}</div></div>`;
+  const day = greet(date), time = timeText(e), span = endD !== date;
+  const loc = e.loc || e.addr;
+  openDlg('Termin', `
+  <div class="dt"><span class="stripe" style="background:${esc(evColor(e))}"></span><div><h3>${esc(e.title)}</h3><span>Kalender ${esc(c.name)}</span></div></div>
+  <div class="box">
+   ${line('kalender', span ? esc(time || 'Mehrere Tage') : esc([day, time].filter(Boolean).join(', ') || 'Ganztägig'), esc(fDL.format(parse(date))) + (span ? ' bis ' + esc(fDL.format(parse(endD))) : ''))}
+   ${rec ? line('rep', REC[e.rec], e.until ? 'bis ' + esc(fmt(e.until)) : '') : ''}
+   ${loc ? line('pin', esc(loc), e.loc && e.addr ? esc(e.addr) : '', mapLinks(mapQ(e))) : ''}
+   ${e.remind !== '' && e.remind != null ? line('aktivitaet', 'Erinnerung', REM[e.remind]) : ''}
   </div>
-  ${ed && !e.people.includes(S.me) ? `<button class="sec" id="join">Ich bin dabei</button>` : ''}${ed && e.people.includes(S.me) ? `<button class="sec" id="leave">Doch nicht dabei</button>` : ''}
+  <h3 class="sec-h">Dabei</h3>
+  <div class="ppl">${e.people.map(p => `<span class="chip" style="min-height:34px">${av(p, 22)}${esc(user(p).name)}</span>`).join('') || '<span class="hint" style="margin:0">Noch niemand</span>'}${ed ? (e.people.includes(S.me) ? '<button class="lk" id="leave">Doch nicht dabei</button>' : '<button class="sec" id="join">Ich bin dabei</button>') : ''}</div>
   ${e.desc ? `<h3 class="sec-h">Beschreibung</h3><p style="white-space:pre-wrap;margin:0">${esc(e.desc)}</p>` : ''}
   ${(e.docs || []).length ? `<h3 class="sec-h">Dokumente (${e.docs.length})</h3><div id="evDocs">${e.docs.map(d => `<div class="doc">${docIcon(d.name)}<span class="dn"><b>${esc(d.name)}</b><small>${fSize(d.size)} · ${esc(user(d.by).name)}</small></span></div>`).join('')}</div>` : ''}
   ${e.photos.length ? `<h3 class="sec-h">Fotos</h3><div class="photos" id="evPh">${e.photos.map(() => '<div class="ph"></div>').join('')}</div>` : ''}
@@ -484,7 +513,8 @@ function showEvent(id, date, keep) {
   <h3 class="sec-h">Kommentare (${e.comments.length})</h3>
   ${e.comments.map(m => `<div class="cm"><b>${esc(user(m.uid).name)}</b> <small>${ago(m.ts)}</small>${m.uid === S.me ? ` <button class="x" data-dc="${esc(m.id)}" aria-label="Kommentar löschen">✕</button>` : ''}<div style="white-space:pre-wrap">${esc(m.text)}</div></div>`).join('') || '<p class="empty" style="padding:0">Noch keine Kommentare.</p>'}
   <form class="row" id="cf"><input id="cmt" maxlength="2000" placeholder="Kommentar schreiben" aria-label="Kommentar" value="${esc(draft)}"><button class="pri">Senden</button></form>
-  `, `<button class="sec" id="icsOne">Exportieren</button>${anyEdit() ? `<button class="sec" id="cpy">Kopieren</button>` : ''}${ed ? `<button class="dan" id="del">Löschen</button><button class="pri" id="edt">Bearbeiten</button>` : ''}`);
+  <p class="hint">Eingetragen von ${esc(user(e.by).name)}</p>
+  `, `${anyEdit() ? `<button class="sec" id="cpy">Kopieren</button>` : ''}<button class="sec" id="icsOne">Exportieren</button>${ed ? `<button class="dan" id="del">Löschen</button>` : ''}`, {right: ed ? '<button class="lk" id="edt">Bearbeiten</button>' : ''});
   if (e.photos.length) photoUrls(e.photos).then(urls => { const b = $('#evPh'); if (b) b.innerHTML = urls.map((u, i) => u ? `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Foto ${i + 1} zu ${esc(e.title)}"></a>` : '<div class="ph"></div>').join(''); });
   if ((e.docs || []).length) docUrls(e.docs).then(urls => { const b = $('#evDocs'); if (b) b.innerHTML = e.docs.map((d, i) => `<a class="doc" ${urls[i] ? `href="${esc(urls[i])}" target="_blank" rel="noopener"` : ''}>${docIcon(d.name)}<span class="dn"><b>${esc(d.name)}</b><small>${fSize(d.size)} · ${esc(user(d.by).name)}</small></span><span class="open">Öffnen</span></a>`).join(''); });
   const upd = (patch, msg) => run(sb.from('events').update(patch).eq('id', e.id)).then(r => { if (r) { act(e.cal, msg, e.id, date); } });
@@ -770,7 +800,7 @@ $('#view').addEventListener('click', ev => {
 
 /* ---------- Gruppen & Einstellungen ---------- */
 let installEvt = null;
-window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (U.tab === 'gruppen') renderView(); });
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (U.tab === 'gruppen' || U.tab === 'einstellungen') renderView(); });
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 const inviteUrl = tok => location.origin + location.pathname + '?invite=' + encodeURIComponent(tok);
@@ -832,7 +862,7 @@ function askPush() {
   if (isIOS && !standalone()) return;
   if (!pushOK() || Notification.permission !== 'default') return;
   LS.set('pushAsked:' + S.me, 1);
-  openDlg('Immer auf dem Laufenden', `<p style="margin-top:0">Möchtest du eine Nachricht aufs Handy bekommen, wenn jemand einen Termin <b>einträgt, ändert oder absagt</b>?</p><p class="hint">Du kannst das jederzeit unter „Gruppen & Einstellungen“ ändern, auch für einzelne Kalender.</p>`, `<button class="sec" data-close>Später</button><button class="pri" id="ap-y">Ja, einschalten</button>`);
+  openDlg('Immer auf dem Laufenden', `<p style="margin-top:0">Möchtest du eine Nachricht aufs Handy bekommen, wenn jemand einen Termin <b>einträgt, ändert oder absagt</b>?</p><p class="hint">Du kannst das jederzeit in den Einstellungen ändern, auch für einzelne Kalender.</p>`, `<button class="sec" data-close>Später</button><button class="pri" id="ap-y">Ja, einschalten</button>`);
   $('#ap-y').onclick = async () => { $('#ap-y').disabled = true; await pushOn(); dlg.close(); };
 }
 async function drawStorage() {
@@ -843,15 +873,38 @@ async function drawStorage() {
   box.innerHTML = `<p style="margin:0"><b>${fSize(data)}</b> von 1 GB belegt (${pct} %)</p><div class="meter" style="margin-top:8px"><i style="width:${Math.max(pct, 1)}%"></i></div><p class="hint">Fotos und Dokumente aller Kalender zusammen. Fotos werden beim Hochladen automatisch verkleinert.</p>`;
 }
 
+/* ---------- Mehr (Handy) ---------- */
+function renderMore() {
+  const w = pollsWaiting(), ad = myCals().some(c => isAdmin(c.id));
+  const row = (ic, t, sub, attr) => `<${attr.startsWith('href') ? 'a' : 'button'} class="mr" ${attr}><span class="mi">${icon(ic)}</span><span class="mt"><b>${t}</b><small>${sub}</small></span><span class="chev" aria-hidden="true">›</span></${attr.startsWith('href') ? 'a' : 'button'}>`;
+  return `<div class="more-p"><h3>Gemeinsam planen</h3><div class="box">
+   ${row('umfragen', 'Termin abstimmen', w ? `<strong>${w === 1 ? '1 Abstimmung wartet' : w + ' Abstimmungen warten'} auf dich</strong>` : 'Herausfinden, wann es allen passt', 'href="#umfragen"')}
+   ${row('notizen', 'Notizen', 'Wichtiges für alle festhalten', 'href="#notizen"')}</div>
+  <h3>Familie und Freunde</h3><div class="box">
+   ${ad ? row('einladen', 'Personen einladen', 'Link per WhatsApp oder E-Mail', 'id="m-inv"') : ''}
+   ${row('kalender', 'Kalender verwalten', esc(myCals().map(c => c.name).join(', ') || 'Ersten Kalender anlegen'), 'href="#gruppen"')}</div>
+  <h3>Für mich</h3><div class="box">
+   ${row('aktivitaet', 'Benachrichtigungen', 'Aufs Handy, auch bei geschlossener App', 'id="m-push"')}
+   ${row('regler', 'Einstellungen', 'Profil, Feiertage, Import, Abmelden', 'href="#einstellungen"')}</div></div>`;
+}
+function bindMore() {
+  $('#m-inv') && ($('#m-inv').onclick = () => {
+    const cs = myCals().filter(c => isAdmin(c.id)), pre = cs.find(c => c.id === active);
+    if (cs.length === 1) { inviteDialog(cs[0]); return; }
+    openDlg('Personen einladen', `<p style="margin-top:8px">In welchen Kalender möchtest du einladen?</p>${[pre, ...cs.filter(c => c !== pre)].filter(Boolean).map(c => `<button class="item" data-ic="${esc(c.id)}"><span class="dot" style="background:${esc(c.color)}"></span><b>${esc(c.name)}</b></button>`).join('')}`);
+    dlg.querySelectorAll('[data-ic]').forEach(b => b.onclick = () => inviteDialog(cal(b.dataset.ic)));
+  });
+  $('#m-push').onclick = () => { U.jump = '#pushBox'; location.hash = 'einstellungen'; };
+}
 function renderGroups() {
-  const cs = myCals();
-  return `<div class="bar"><h2>Gruppen</h2><button class="pri" data-newcal>+ Neuer Kalender</button></div>
+  const cs = myCals(), only = U.tab === 'einstellungen';
+  return `${only ? '' : `<div class="bar"><h2>Gruppen</h2><button class="pri" data-newcal>+ Neuer Kalender</button></div>
   <div class="grid2">${cs.map(c => { const ad = isAdmin(c.id); return `<div class="card"><h3><span class="dot" style="background:${esc(c.color)}"></span><span style="flex:1">${esc(c.name)}</span>${ad ? `<button class="x" data-ec="${esc(c.id)}">Bearbeiten</button>` : ''}</h3>
    ${c.members.map(m => `<div class="li">${av(m.uid)}<span>${esc(user(m.uid).name)}${m.uid === S.me ? ' (du)' : ''}</span>${ad && m.uid !== S.me ? `<select data-role="${esc(c.id)}" data-uid="${esc(m.uid)}" aria-label="Rolle von ${esc(user(m.uid).name)}" style="width:auto;min-height:38px;padding:4px 8px">${Object.entries(ROLES).map(([k, n]) => `<option value="${k}" ${k === m.role ? 'selected' : ''}>${n}</option>`).join('')}</select><button class="x" data-rm="${esc(c.id)}" data-uid="${esc(m.uid)}" aria-label="${esc(user(m.uid).name)} entfernen">✕</button>` : `<span class="tag">${ROLES[m.role]}</span>`}</div>`).join('')}
    <div class="btnrow">${ad ? `<button class="pri" data-inv="${esc(c.id)}">Personen einladen</button>` : ''}<button class="sec" data-leave="${esc(c.id)}">Verlassen</button></div>
    ${ad ? `<div id="invs-${esc(c.id)}"></div>` : ''}
-  </div>`; }).join('') || '<p class="empty">Du bist noch in keinem Kalender.</p>'}</div>
-  <h2 style="margin:32px 0 12px;font-size:26px">Einstellungen</h2>
+  </div>`; }).join('') || '<p class="empty">Du bist noch in keinem Kalender.</p>'}</div>`}
+  <div class="${only ? '' : 'setsec'}"><h2 class="seth">Einstellungen</h2>
   <div class="grid2">
    <div class="card"><h3>Dein Profil</h3><p style="margin:0">So sehen dich die anderen: ${av(S.me)} <b>${esc(user(S.me).name)}</b></p><div class="btnrow"><button class="sec" id="s-prof">Name und Farbe ändern</button></div></div>
    <div class="card"><h3>Feiertage</h3><label for="s-bl">Bundesland</label><select id="s-bl">${Object.entries(BL).map(([k, n]) => `<option value="${k}" ${S.bl === k ? 'selected' : ''}>${n}</option>`).join('')}</select><p class="hint">Gesetzliche Feiertage werden im Kalender angezeigt.</p></div>
@@ -860,7 +913,7 @@ function renderGroups() {
    <div class="card"><h3>Speicherplatz</h3><div id="stBox"><p class="hint" style="margin:0">Wird berechnet …</p></div></div>
    <div class="card"><h3>Import & Export</h3><p style="margin:0">Termine aus Google- oder Apple-Kalender als .ics-Datei übernehmen oder alle Termine als Datei sichern.</p><div class="btnrow"><button class="sec" id="s-imp">.ics importieren</button><button class="sec" id="s-exp">Alle exportieren</button></div></div>
    <div class="card"><h3>Abmelden</h3><p style="margin:0">Angemeldet als ${esc(S.email || '')}</p><div class="btnrow"><button class="dan" id="s-out">Abmelden</button></div></div>
-  </div>`;
+  </div></div>`;
 }
 async function loadInvites() {
   for (const c of myCals().filter(c => isAdmin(c.id))) {
@@ -883,7 +936,7 @@ function inviteDialog(c) {
     $('#iv-go').hidden = true;
     $('#iv-out').innerHTML = `<label for="iv-l">Dein Einladungslink (14 Tage gültig)</label><div class="linkbox"><input id="iv-l" readonly value="${esc(url)}"><button class="pri" id="iv-c">Kopieren</button></div>
     <div class="btnrow">${navigator.share ? '<button class="sec" id="iv-s">Teilen …</button>' : ''}<a class="mapb" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">WhatsApp</a><a class="mapb" href="mailto:?subject=${encodeURIComponent('Einladung zu Primetime')}&body=${encodeURIComponent(msg)}">E-Mail</a></div>
-    <p class="hint">Der Link funktioniert für mehrere Personen. Du kannst ihn unter „Gruppen“ jederzeit widerrufen.</p>`;
+    <p class="hint">Der Link funktioniert für mehrere Personen. Du kannst ihn bei deinen Kalendern jederzeit widerrufen.</p>`;
     $('#iv-c').onclick = () => copy(url, 'Link kopiert');
     $('#iv-s') && ($('#iv-s').onclick = () => navigator.share({title: 'Primetime', text: msg}).catch(() => {}));
     act(c.id, 'hat einen Einladungslink erstellt');
@@ -928,19 +981,22 @@ function bindGroups() {
   $('#s-exp').onclick = () => download('primetime.ics', ics(S.events.filter(e => role(e.cal))), 'text/calendar');
   $('#s-out').onclick = logout;
   loadInvites();
+  if (U.jump) { const el = $(U.jump)?.closest('.card'); U.jump = ''; el?.scrollIntoView({block: 'center'}); el?.classList.add('flash'); }
 }
 
 /* ---------- Darstellung ---------- */
 function renderView() {
   const v = $('#view');
-  if (U.q) { v.innerHTML = renderSearch(); $('#clrQ').onclick = () => { U.q = ''; $('#q').value = ''; renderView(); }; return; }
+  if (U.q) { v.innerHTML = renderSearch(); $('#clrQ').onclick = () => { U.q = ''; $('#q').value = ''; searchMode(false); renderView(); }; return; }
   if (U.tab === 'kalender') v.innerHTML = renderCal();
   else if (U.tab === 'listen') { v.innerHTML = renderLists(); bindLists(); }
   else if (U.tab === 'notizen') { v.innerHTML = renderNotes(); bindNotes(); }
   else if (U.tab === 'umfragen') { v.innerHTML = renderPolls(); bindPolls(); }
-  else if (U.tab === 'aktivitaet') { v.innerHTML = renderFeed(); clearPush(); }
+  else if (U.tab === 'aktivitaet') { v.innerHTML = renderFeed(); clearPush(); if (loaded && document.visibilityState === 'visible') { LS.set('seen:' + S.me, Date.now()); $('#bell .bdg')?.remove(); } }
+  else if (U.tab === 'mehr') { v.innerHTML = renderMore(); bindMore(); }
   else { v.innerHTML = renderGroups(); bindGroups(); }
 }
+$('#view').addEventListener('change', ev => { if (ev.target.id === 'calPick') { active = ev.target.value; LS.set('active', active); render(); } });
 function render() {
   const keep = document.activeElement?.closest?.('#view [data-add] input') ? document.activeElement.closest('[data-add]').dataset.add : null;
   renderTop(); renderView();
@@ -959,7 +1015,7 @@ $('#view').addEventListener('dblclick', ev => { const day = ev.target.closest('[
 $('#view').addEventListener('keydown', ev => { const day = ev.target.closest('[data-day]'); if (day && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); U.sel = day.dataset.day; renderView(); $(`[data-day="${U.sel}"]`)?.focus(); } });
 dlg.addEventListener('click', ev => { if (ev.target === dlg) { dlg.close(); return; } const b = ev.target.closest('.chip[data-ev]'); if (b) showEvent(b.dataset.ev, b.dataset.d); });
 document.addEventListener('keydown', ev => { if (dlg.open || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return; if (U.tab === 'kalender' && !U.q) { if (ev.key === 'ArrowLeft') shift(-1); if (ev.key === 'ArrowRight') shift(1); } });
-function route() { const h = location.hash.slice(1); if (h.includes('access_token') || h.includes('error')) return; U.tab = TABS.some(t => t[0] === h) ? h : 'kalender'; if (started) render(); }
+function route() { const h = location.hash.slice(1); if (h.includes('access_token') || h.includes('error')) return; const old = U.tab; U.tab = isTab(h) ? h : 'kalender'; if (started) { if (U.tab !== old && !U.jump) scrollTo(0, 0); render(); } }
 window.addEventListener('hashchange', route);
 
 /* ---------- Erinnerungen ---------- */
@@ -986,7 +1042,7 @@ function checkReminders() {
 /* ---------- Anmeldung ---------- */
 function showLogin() {
   started = false;
-  $('#boot').hidden = true; $('#app').hidden = true; $('#tabbar').hidden = true; $('#fab').hidden = true;
+  $('#boot').hidden = true; $('#app').hidden = true; $('#tabbar').hidden = true;
   const a = $('#auth'); a.hidden = false;
   const invited = !!LS.get('invite', null);
   const step1 = () => {
