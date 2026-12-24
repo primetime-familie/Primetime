@@ -292,7 +292,7 @@ function renderSearch() {
 const dlg = $('#dlg');
 function openDlg(title, body, foot, page) {
   dlg.className = page ? 'page' : '';
-  dlg.innerHTML = `<div class="dh">${page ? `<button class="lk" data-close>‹ Zurück</button><h2>${title}</h2>${page.right || '<span></span>'}` : `<h2>${title}</h2><button class="sec" data-close aria-label="Schließen">✕</button>`}</div><div class="db">${body}</div>${foot ? `<div class="df">${foot}</div>` : ''}`;
+  dlg.innerHTML = `<div class="dh">${page ? `<button class="lk" data-close>${page.left || '‹ Zurück'}</button><h2>${title}</h2>${page.right || '<span></span>'}` : `<h2>${title}</h2><button class="sec" data-close aria-label="Schließen">✕</button>`}</div><div class="db">${body}</div>${foot ? `<div class="df">${foot}</div>` : ''}`;
   dlg.querySelectorAll('[data-close]').forEach(b => b.onclick = () => dlg.close());
   if (!dlg.open) dlg.showModal();
 }
@@ -372,26 +372,52 @@ function eventForm(e, date) {
   pendingPhotos = (e.photos || []).map(p => ({path: p}));
   const lockCal = edit && (e.photos.length > 0 || (e.docs || []).length > 0);
   const mem = cid => cal(cid).members.map(m => `<label><input type="checkbox" name="pp" value="${esc(m.uid)}" ${e.people.includes(m.uid) ? 'checked' : ''}>${av(m.uid, 24)}${esc(user(m.uid).name)}</label>`).join('');
+  const opt = (k, ic, t) => `<details class="opt-d"><summary>${icon(ic)}<span><b>${t}</b><small data-sum="${k}"></small></span><i aria-hidden="true"></i></summary>`;
   openDlg(edit ? 'Termin bearbeiten' : 'Neuer Termin', `<form id="ef">
-  <label for="f-title">Titel</label><input id="f-title" required maxlength="200" value="${esc(e.title)}" placeholder="z. B. Kino mit den Kindern" ${edit ? '' : 'list="f-titles" autocomplete="off"'}>${edit ? '' : `<datalist id="f-titles">${titleTemplates(cs).map(x => `<option value="${esc(x.title)}">`).join('')}</datalist>`}
-  <label for="f-cal">Kalender</label><select id="f-cal" ${lockCal ? 'disabled' : ''}>${cs.map(c => `<option value="${esc(c.id)}" ${c.id === e.cal ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>${lockCal ? '<p class="hint">Termine mit Fotos oder Dokumenten bleiben in ihrem Kalender.</p>' : ''}
-  <div class="chk"><input type="checkbox" id="f-all" ${e.allDay ? 'checked' : ''}><label for="f-all" style="margin:0">Ganztägig</label></div>
-  <div class="two"><div><label for="f-start">Beginn</label><input type="date" id="f-start" required value="${esc(e.start)}"></div><div class="tm"><label for="f-st">Uhrzeit</label><input type="time" id="f-st" value="${esc(e.startT)}"></div></div>
-  <div class="two"><div><label for="f-end">Ende (Datum)</label><input type="date" id="f-end" value="${esc(e.end)}"></div><div class="tm"><label for="f-et">Uhrzeit</label><input type="time" id="f-et" value="${esc(e.endT)}"></div></div>
-  <div class="two"><div><label for="f-rec">Wiederholen</label><select id="f-rec">${Object.entries(REC).map(([k, n]) => `<option value="${k}" ${k === (e.rec || 'none') ? 'selected' : ''}>${n}</option>`).join('')}</select></div><div><label for="f-until">Bis (optional)</label><input type="date" id="f-until" value="${esc(e.until)}"></div></div>
-  <label for="f-loc">Ort</label><input id="f-loc" maxlength="200" value="${esc(e.loc)}" placeholder="z. B. Praxis Dr. Weber, Bei Oma">
-  <label for="f-addr">Adresse</label><input id="f-addr" maxlength="300" value="${esc(e.addr || '')}" placeholder="Straße Nr., PLZ Ort" autocomplete="street-address">
-  <p class="hint">Mit Adresse lässt sich der Termin direkt in Google Maps oder Apple Karten öffnen.</p>
-  <label for="f-desc">Beschreibung</label><textarea id="f-desc" maxlength="5000" placeholder="Was sollte man wissen?">${esc(e.desc)}</textarea>
+  <label for="f-title">Was?</label><input id="f-title" required maxlength="200" value="${esc(e.title)}" placeholder="z. B. Kino mit den Kindern" ${edit ? '' : 'list="f-titles" autocomplete="off"'}>${edit ? '' : `<datalist id="f-titles">${titleTemplates(cs).map(x => `<option value="${esc(x.title)}">`).join('')}</datalist>`}
+  <label id="f-when">Wann?</label><div class="days3" role="group" aria-labelledby="f-when"><button type="button" data-dq="0">Heute</button><button type="button" data-dq="1">Morgen</button><button type="button" data-dq="x">Anderer Tag</button></div>
+  <input type="date" id="f-start" required value="${esc(e.start)}" aria-label="Datum">
+  <div class="times"><div class="tm"><input type="time" id="f-st" value="${esc(e.startT)}" aria-label="Uhrzeit von"><span>bis</span><input type="time" id="f-et" value="${esc(e.endT)}" aria-label="Uhrzeit bis"></div><label class="allday"><input type="checkbox" id="f-all" ${e.allDay ? 'checked' : ''}>Ganztägig</label></div>
   <label>Wer ist dabei?</label><div class="ppl" id="f-ppl">${mem(e.cal)}</div>
-  <label for="f-rem">Erinnerung</label><select id="f-rem">${Object.entries(REM).map(([k, n]) => `<option value="${k}" ${k === (e.remind || '') ? 'selected' : ''}>${n}</option>`).join('')}</select>
-  <label>Farbe</label><div class="sw"><input type="radio" name="col" id="col-x" value="" ${!e.color ? 'checked' : ''}><label for="col-x" title="Farbe des Kalenders" style="background:conic-gradient(${COLORS.join(',')})"></label>${COLORS.map((c, i) => `<input type="radio" name="col" id="col-${i}" value="${c}" ${e.color === c ? 'checked' : ''}><label for="col-${i}" style="background:${c}" title="${c}"></label>`).join('')}</div>
-  <label>Fotos</label><div class="photos" id="f-ph"></div><button type="button" class="sec" id="addPh" style="margin-top:8px">+ Fotos hinzufügen</button>
-  <label>Dokumente</label><div id="f-docs"></div><button type="button" class="sec" id="addDoc" style="margin-top:8px">+ Dokument hinzufügen</button><p class="hint">PDF, Word, Excel, PowerPoint oder Text, bis 10 MB pro Datei.</p>
-  </form>`, `<button class="sec" data-close>Abbrechen</button><button class="pri" id="saveEv">Speichern</button>`);
-  const tm = () => dlg.querySelectorAll('.tm').forEach(x => x.style.visibility = $('#f-all').checked ? 'hidden' : 'visible'); tm();
+  <label for="f-cal">Kalender</label><select id="f-cal" ${lockCal ? 'disabled' : ''}>${cs.map(c => `<option value="${esc(c.id)}" ${c.id === e.cal ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>${lockCal ? '<p class="hint">Termine mit Fotos oder Dokumenten bleiben in ihrem Kalender.</p>' : ''}
+  <label class="opth">Nur wenn du es brauchst</label>
+  <div class="box opts">
+  ${opt('loc', 'pin', 'Ort')}<label for="f-loc">Ort</label><input id="f-loc" maxlength="200" value="${esc(e.loc)}" placeholder="z. B. Praxis Dr. Weber, Bei Oma">
+   <label for="f-addr">Adresse</label><input id="f-addr" maxlength="300" value="${esc(e.addr || '')}" placeholder="Straße Nr., PLZ Ort" autocomplete="street-address">
+   <p class="hint">Mit Adresse lassen sich Karte und Route direkt aus dem Termin öffnen.</p></details>
+  ${opt('rem', 'aktivitaet', 'Erinnerung')}<select id="f-rem" aria-label="Erinnerung">${Object.entries(REM).map(([k, n]) => `<option value="${k}" ${k === (e.remind || '') ? 'selected' : ''}>${n}</option>`).join('')}</select></details>
+  ${opt('rec', 'rep', 'Wiederholen')}<div class="two"><div><label for="f-rec">Wie oft?</label><select id="f-rec">${Object.entries(REC).map(([k, n]) => `<option value="${k}" ${k === (e.rec || 'none') ? 'selected' : ''}>${n}</option>`).join('')}</select></div><div><label for="f-until">Bis (optional)</label><input type="date" id="f-until" value="${esc(e.until)}"></div></div></details>
+  ${opt('end', 'kalender', 'Mehrere Tage')}<label for="f-end">Letzter Tag</label><input type="date" id="f-end" value="${esc(e.end)}"></details>
+  ${opt('more', 'notizen', 'Beschreibung, Fotos, Dokumente, Farbe')}<label for="f-desc">Beschreibung</label><textarea id="f-desc" maxlength="5000" placeholder="Was sollte man wissen?">${esc(e.desc)}</textarea>
+   <label>Fotos</label><div class="photos" id="f-ph"></div><button type="button" class="sec" id="addPh" style="margin-top:8px">+ Fotos hinzufügen</button>
+   <label>Dokumente</label><div id="f-docs"></div><button type="button" class="sec" id="addDoc" style="margin-top:8px">+ Dokument hinzufügen</button><p class="hint">PDF, Word, Excel, PowerPoint oder Text, bis 10 MB pro Datei.</p>
+   <label>Farbe</label><div class="sw"><input type="radio" name="col" id="col-x" value="" ${!e.color ? 'checked' : ''}><label for="col-x" title="Farbe des Kalenders" style="background:conic-gradient(${COLORS.join(',')})"></label>${COLORS.map((c, i) => `<input type="radio" name="col" id="col-${i}" value="${c}" ${e.color === c ? 'checked' : ''}><label for="col-${i}" style="background:${c}" title="${c}"></label>`).join('')}</div></details>
+  </div></form>`, `<button class="pri" id="saveEv">Termin speichern</button>`, {left: 'Abbrechen'});
+  // Eingeklappte Angaben zeigen, was schon eingetragen ist
+  const sums = () => {
+    if (!$('#ef')) return;
+    const rec = $('#f-rec').value, end = $('#f-end').value, st = $('#f-start').value;
+    const more = [$('#f-desc').value.trim() && 'Beschreibung', pendingPhotos.length && `${pendingPhotos.length} Foto${pendingPhotos.length > 1 ? 's' : ''}`, pendingDocs.length && `${pendingDocs.length} Dokument${pendingDocs.length > 1 ? 'e' : ''}`, dlg.querySelector('[name=col]:checked')?.value && 'eigene Farbe'].filter(Boolean).join(', ');
+    const V = {loc: [$('#f-loc').value.trim() || $('#f-addr').value.trim(), 'Mit Karte und Route'], rem: [$('#f-rem').value && REM[$('#f-rem').value], 'Zum Beispiel 1 Stunde vorher'], rec: [rec !== 'none' && REC[rec] + ($('#f-until').value ? ' bis ' + fmt($('#f-until').value) : ''), 'Zum Beispiel jede Woche'], end: [end && end > st && 'bis ' + fmt(end), 'Zum Beispiel für Urlaub'], more: [more, 'Alles Weitere']};
+    for (const [k, [v, hint]] of Object.entries(V)) { const el = dlg.querySelector(`[data-sum="${k}"]`); el.textContent = v || hint; el.classList.toggle('set', !!v); }
+  };
+  // Heute / Morgen / Anderer Tag: das Datumsfeld erscheint nur bei einem anderen Tag
+  let other = false;
+  const days = () => {
+    const v = $('#f-start').value, k = other ? 'x' : v === today() ? '0' : v === rel(1) ? '1' : 'x';
+    dlg.querySelectorAll('[data-dq]').forEach(b => { b.classList.toggle('on', b.dataset.dq === k); b.setAttribute('aria-pressed', b.dataset.dq === k); });
+    $('#f-start').hidden = k !== 'x';
+  };
+  dlg.querySelectorAll('[data-dq]').forEach(b => b.onclick = () => {
+    other = b.dataset.dq === 'x';
+    if (!other) { $('#f-start').value = rel(+b.dataset.dq); mins(); }
+    days(); sums();
+    if (other) { $('#f-start').focus(); try { $('#f-start').showPicker(); } catch (x) {} }
+  });
+  $('#ef').addEventListener('input', sums); $('#ef').addEventListener('change', sums);
+  const tm = () => dlg.querySelectorAll('.tm').forEach(x => x.hidden = $('#f-all').checked); tm();
   // Datumsauswahl: Ende und „Bis“ nie vor dem Beginn
-  const mins = () => { const v = $('#f-start').value; $('#f-end').min = v; $('#f-until').min = v; }; mins();
+  const mins = () => { const v = $('#f-start').value; $('#f-end').min = v; $('#f-until').min = v; }; mins(); days(); sums();
   $('#f-start').addEventListener('change', mins);
   if (!edit) {
     // Gleicher Name wie ein früherer Termin → Uhrzeit, Ort, Personen usw. übernehmen (Datum bleibt)
@@ -411,6 +437,7 @@ function eventForm(e, date) {
       $('#f-rem').value = src.remind || '';
       const col = dlg.querySelector(`[name=col][value="${CSS.escape(src.color || '')}"]`); if (col) col.checked = true;
       dlg.querySelectorAll('[name=pp]').forEach(i => { i.checked = (src.people || []).includes(i.value); });
+      sums();
       toast(`Angaben von „${src.title}“ übernommen (${fmt(src.start)}) – Datum bleibt.`);
     };
     $('#f-title').addEventListener('change', fill);
@@ -424,12 +451,14 @@ function eventForm(e, date) {
     let k = 0;
     box.innerHTML = pendingPhotos.map((p, i) => `<div style="position:relative"><img src="${esc(p.path ? urls[k++] : p.url)}" alt="Foto ${i + 1}" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px"><button type="button" class="sec" data-rp="${i}" style="position:absolute;top:4px;right:4px;min-height:32px;padding:0 8px" aria-label="Foto entfernen">✕</button></div>`).join('');
     box.querySelectorAll('[data-rp]').forEach(b => b.onclick = () => { pendingPhotos.splice(+b.dataset.rp, 1); drawPh(); });
+    sums();
   };
   drawPh();
   const drawDocs = () => {
     const box = $('#f-docs'); if (!box) return;
     box.innerHTML = pendingDocs.map((d, i) => `<div class="doc">${docIcon(d.name)}<span class="dn"><b>${esc(d.name)}</b><small>${fSize(d.size)}${d.file ? ' · wird beim Speichern hochgeladen' : ''}</small></span>${mayRemoveDoc(d, e.cal) ? `<button type="button" class="x" data-rd="${i}" aria-label="${esc(d.name)} entfernen">✕</button>` : ''}</div>`).join('');
     box.querySelectorAll('[data-rd]').forEach(b => b.onclick = () => { pendingDocs.splice(+b.dataset.rd, 1); drawDocs(); });
+    sums();
   };
   drawDocs();
   $('#addDoc').onclick = () => { const inp = $('#docFile'); inp.accept = DOC_ACCEPT; inp.onchange = ev => {
@@ -469,7 +498,7 @@ function eventForm(e, date) {
     const removedDocs = edit ? (e.docs || []).filter(d => !docs.some(x => x.path === d.path)).map(d => d.path) : [];
     const ok = edit ? await run(sb.from('events').update(evToRow(data)).eq('id', id), 'Termin gespeichert')
                     : await run(sb.from('events').insert({id, ...evToRow(data)}), 'Termin angelegt');
-    if (!ok) { btn.disabled = false; btn.textContent = 'Speichern'; return; }
+    if (!ok) { btn.disabled = false; btn.textContent = 'Termin speichern'; return; }
     if (removed.length) sb.storage.from('photos').remove(removed);
     if (removedDocs.length) sb.storage.from('docs').remove(removedDocs);
     act(cid, `hat „${t}“ ${edit ? 'geändert' : 'eingetragen'}`, id, st);
