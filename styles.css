@@ -84,6 +84,13 @@ svg.i{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-widt
 @media(min-width:1100px){.layout{grid-template-columns:minmax(0,1fr) 340px}}
 /* month */
 .month{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));background:var(--card);border-radius:20px;overflow:hidden;box-shadow:var(--sh);padding:6px}
+/* Monat wischen */
+.mwrap{position:relative;touch-action:pan-y pinch-zoom}
+.mwrap.swiping{clip-path:inset(-4px -4px -16px)}
+@media(max-width:899px){.mwrap.swiping{clip-path:inset(-4px -16px -16px)}}
+.mwrap.swiping .month{transform:translateX(var(--dx,0));will-change:transform}
+.mwrap .nb{position:absolute;top:0;width:100%}
+.mwrap.settle{transition:height .22s ease-out}.mwrap.settle .month{transition:transform .22s ease-out}
 .wd{font-size:13px;font-weight:700;color:var(--mut);padding:6px 8px 8px}
 .cell{min-height:clamp(62px,10vw,108px);padding:4px;cursor:pointer;display:flex;flex-direction:column;gap:3px;text-align:left;border-top:1px solid var(--line)}
 .cell:hover{background:var(--bg)}

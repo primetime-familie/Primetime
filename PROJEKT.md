@@ -24,7 +24,8 @@ Verbindung mit Claude als MCP-Connector (Termine, Listen und Notizen per Chat).
 - **Einfach:** kein Build-Schritt, reines HTML/CSS/JavaScript.
 
 ## Bedienung auf dem Handy (unter 900 px)
-Der Kalender ist die Startseite, die Termine des gewählten Tages stehen direkt unter dem Monat. Das Menü hat
+Der Kalender ist die Startseite, die Termine des gewählten Tages stehen direkt unter dem Monat. Den Monat
+wechselt man durch Wischen nach links oder rechts (oder mit den Pfeilen). Das Menü hat
 drei Punkte: Kalender, Listen, Mehr. „Neues“ öffnet die Glocke (Zahl = ungelesen, pro Gerät gemerkt). Ein
 Termin öffnet sich als ganze Seite. Am PC bleibt die Seitenleiste mit allen Bereichen.
 
