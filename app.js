@@ -253,21 +253,25 @@ function glance() {
 function welcome() {
   return `<div class="welcome"><h2>Willkommen bei Primetime</h2><p>Lege deinen ersten gemeinsamen Kalender an, zum Beispiel „Familie“. Danach kannst du andere per Link einladen.</p><button class="pri" data-newcal style="min-height:50px;padding:0 22px">Ersten Kalender anlegen</button><p class="hint" style="margin-top:14px">Hat dich jemand eingeladen? Öffne einfach den Einladungslink, den du bekommen hast.</p></div>`;
 }
+/* Ein Monatsblatt: Wochentage und 42 Tage */
+function monthGrid(c) {
+  const first = new Date(c.getFullYear(), c.getMonth(), 1), start = weekStart(ymd(first)), end = addDays(start, 41);
+  const list = occ(ymd(start), ymd(end));
+  let cells = '';
+  for (let i = 0; i < 42; i++) {
+    const d = addDays(start, i), s = ymd(d), evs = onDay(list, s), h = hol(s);
+    const wk = addDays(d, -(i % 7)), spare = i > 6 && wk.getMonth() !== c.getMonth(); // ganze Woche im Folgemonat
+    cells += `<div class="cell ${spare ? 'spare' : ''} ${d.getMonth() !== c.getMonth() ? 'out' : ''} ${i % 7 > 4 ? 'we' : ''} ${s === today() ? 'tod' : ''} ${s === U.sel ? 'sel' : ''}" role="button" tabindex="0" data-day="${s}" aria-label="${esc(fDL.format(d))}, ${evs.length} Termine"><span class="num">${d.getDate()}</span>${h ? `<span class="hol">${esc(h)}</span>` : ''}<div class="evs">${evs.slice(0, 3).map(o => `<span class="ev" style="--c:${esc(evColor(o.e))}">${o.e.allDay || !o.e.startT ? '' : esc(o.e.startT) + ' '}${esc(o.e.title)}</span>`).join('')}${evs.length > 3 ? `<span class="more">+${evs.length - 3}</span>` : ''}</div></div>`;
+  }
+  return `<div class="month">${WD.map(w => `<div class="wd">${w}</div>`).join('')}${cells}</div>`;
+}
 function renderCal() {
   if (!myCals().length) return loaded ? welcome() : '<div class="spin">Termine werden geladen …</div>';
   const c = parse(U.cur);
   let title, body;
   if (U.mode === 'month') {
     title = MON[c.getMonth()] + ' ' + c.getFullYear();
-    const first = new Date(c.getFullYear(), c.getMonth(), 1), start = weekStart(ymd(first)), end = addDays(start, 41);
-    const list = occ(ymd(start), ymd(end));
-    let cells = '';
-    for (let i = 0; i < 42; i++) {
-      const d = addDays(start, i), s = ymd(d), evs = onDay(list, s), h = hol(s);
-      const wk = addDays(d, -(i % 7)), spare = i > 6 && wk.getMonth() !== c.getMonth(); // ganze Woche im Folgemonat
-      cells += `<div class="cell ${spare ? 'spare' : ''} ${d.getMonth() !== c.getMonth() ? 'out' : ''} ${i % 7 > 4 ? 'we' : ''} ${s === today() ? 'tod' : ''} ${s === U.sel ? 'sel' : ''}" role="button" tabindex="0" data-day="${s}" aria-label="${esc(fDL.format(d))}, ${evs.length} Termine"><span class="num">${d.getDate()}</span>${h ? `<span class="hol">${esc(h)}</span>` : ''}<div class="evs">${evs.slice(0, 3).map(o => `<span class="ev" style="--c:${esc(evColor(o.e))}">${o.e.allDay || !o.e.startT ? '' : esc(o.e.startT) + ' '}${esc(o.e.title)}</span>`).join('')}${evs.length > 3 ? `<span class="more">+${evs.length - 3}</span>` : ''}</div></div>`;
-    }
-    body = `<div class="layout"><div><div class="month">${WD.map(w => `<div class="wd">${w}</div>`).join('')}${cells}</div></div><div>${agenda(U.sel)}<div style="height:16px"></div>${upcoming()}</div></div>`;
+    body = `<div class="layout"><div class="mwrap">${monthGrid(c)}</div><div>${agenda(U.sel)}<div style="height:16px"></div>${upcoming()}</div></div>`;
   } else if (U.mode === 'week') {
     const s = weekStart(U.cur), e = addDays(s, 6), list = occ(ymd(s), ymd(e));
     title = `${s.getDate()}. ${MON[s.getMonth()].slice(0, 3)} – ${e.getDate()}. ${MON[e.getMonth()].slice(0, 3)} ${e.getFullYear()}`;
@@ -280,6 +284,55 @@ function renderCal() {
   }
   return glance() + `<div class="bar calbar"><h2>${esc(title)}</h2><div class="seg">${[['month','Monat'],['week','Woche'],['day','Tag']].map(([k, n]) => `<button class="${U.mode === k ? 'on' : ''}" data-mode="${k}">${n}</button>`).join('')}</div><div class="navg"><button data-nav="-1" aria-label="Zurück">‹</button><button class="nowb" data-nav="0">Heute</button><button data-nav="1" aria-label="Weiter">›</button></div><select id="calPick" aria-label="Kalender auswählen"><option value="all">Alle Kalender</option>${myCals().map(x => `<option value="${esc(x.id)}" ${active === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>${body}`;
 }
+/* Monat mit dem Finger wechseln: Das Blatt folgt dem Finger, die Nachbarmonate liegen links und rechts daneben. */
+const GAP = 16; // Abstand zwischen zwei Monatsblättern in px
+let swipe = null;
+const endSwipe = n => { swipe = null; if (n) shift(n); else renderView(); };
+function startDrag(s) {
+  const c = parse(U.cur), side = n => {
+    const t = document.createElement('div'); t.innerHTML = monthGrid(new Date(c.getFullYear(), c.getMonth() + n, 1));
+    const g = t.firstElementChild; g.classList.add('nb'); g.inert = true; g.style.left = `calc(${n * 100}% + ${n * GAP}px)`;
+    s.wrap.append(g); return g;
+  };
+  s.drag = true; s.width = s.wrap.offsetWidth;
+  s.wrap.style.height = s.wrap.offsetHeight + 'px'; s.wrap.classList.add('swiping');
+  s.nb = {'-1': side(-1), '1': side(1)};
+}
+$('#view').addEventListener('touchstart', ev => {
+  if (swipe?.drag) { if (!swipe.done) finishDrag(0); return; } // zweiter Finger: abbrechen
+  swipe = null;
+  const wrap = ev.target.closest('.mwrap'); if (!wrap || ev.touches.length !== 1) return;
+  const t = ev.touches[0]; swipe = {wrap, x: t.clientX, y: t.clientY, dx: 0, pts: [[ev.timeStamp, 0]]};
+}, {passive: true});
+$('#view').addEventListener('touchmove', ev => {
+  const s = swipe; if (!s || s.done) return;
+  const t = ev.touches[0], dx = t.clientX - s.x, dy = t.clientY - s.y;
+  if (!s.drag) {
+    if (Math.hypot(dx, dy) < 8) return;
+    if (Math.abs(dx) <= Math.abs(dy)) { swipe = null; return; } // senkrecht: normal scrollen
+    startDrag(s);
+  }
+  if (ev.cancelable) ev.preventDefault();
+  s.dx = dx; s.pts.push([ev.timeStamp, dx]);
+  s.wrap.style.setProperty('--dx', dx + 'px');
+}, {passive: false});
+function finishDrag(n) {
+  const s = swipe; s.done = true;
+  if (matchMedia('(prefers-reduced-motion:reduce)').matches) { endSwipe(n); return; }
+  s.wrap.classList.add('settle');
+  s.wrap.style.setProperty('--dx', -n * (s.width + GAP) + 'px');
+  if (n) s.wrap.style.height = s.nb[n].offsetHeight + 'px';
+  setTimeout(() => endSwipe(n), 230);
+}
+$('#view').addEventListener('touchend', ev => {
+  const s = swipe; if (!s || s.done) return;
+  if (!s.drag) { swipe = null; return; }
+  const [t0, x0] = s.pts.find(q => ev.timeStamp - q[0] < 100) || [0, s.dx]; // Tempo der letzten 0,1 s in px/ms
+  const v = (s.dx - x0) / Math.max(1, ev.timeStamp - t0), dir = s.dx < 0 ? 1 : -1; // nach links wischen = nächster Monat
+  const far = Math.abs(s.dx) > s.width * .3, flick = Math.abs(s.dx) > 24 && -v * dir > .3, back = v * dir > .3;
+  finishDrag((far && !back) || flick ? dir : 0);
+});
+$('#view').addEventListener('touchcancel', () => { if (swipe?.drag) { if (!swipe.done) finishDrag(0); } else swipe = null; });
 function renderSearch() {
   const q = U.q.toLowerCase(), y = new Date().getFullYear();
   const list = occ(`${y - 1}-01-01`, `${y + 1}-12-31`, true).filter(o => [o.e.title, o.e.loc, o.e.addr, o.e.desc].join(' ').toLowerCase().includes(q));
@@ -1015,6 +1068,7 @@ function bindGroups() {
 
 /* ---------- Darstellung ---------- */
 function renderView() {
+  if (swipe?.drag) return; // während des Wischens nicht neu zeichnen, endSwipe holt es nach
   const v = $('#view');
   if (U.q) { v.innerHTML = renderSearch(); $('#clrQ').onclick = () => { U.q = ''; $('#q').value = ''; searchMode(false); renderView(); }; return; }
   if (U.tab === 'kalender') v.innerHTML = renderCal();
