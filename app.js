@@ -363,6 +363,54 @@ function download(name, text, type) {
   catch (x) { copy(text, 'In die Zwischenablage kopiert'); }
 }
 
+/* ---------- Entwürfe ---------- */
+// Angefangene Texte liegen nur auf diesem Gerät, bis sie gespeichert oder abgebrochen werden. So übersteht das
+// Getippte auch, dass das Handy die App im Hintergrund beendet. „resume“ merkt sich, was gerade offen war.
+const Draft = {
+  all() { const d = LS.get('drafts:' + S.me, {}); for (const k in d) if (Date.now() - d[k].ts > 30 * 864e5) delete d[k]; return d; },
+  get(k) { return this.all()[k]; },
+  set(k, v, base) { const d = this.all(); d[k] = {v, base, ts: Date.now()}; LS.set('drafts:' + S.me, d); LS.set('resume:' + S.me, {k, d: openEv?.date, ts: Date.now()}); },
+  del(k) { const d = this.all(); delete d[k]; LS.set('drafts:' + S.me, d); this.left(k); },
+  left(k) { if (!k || LS.get('resume:' + S.me, null)?.k === k) LS.del('resume:' + S.me); },
+  clear() { LS.del('drafts:' + S.me); LS.del('resume:' + S.me); }
+};
+dlg.addEventListener('close', () => { if (S.me) Draft.left(); });
+/* Felder eines Fensters laufend sichern und einen vorhandenen Entwurf einsetzen. base = Stand des Originals beim Bearbeiten */
+function bindDraft(key, ids, base = 0) {
+  const els = ids.map(id => $('#' + id)), vals = () => els.map(x => x.value), orig = JSON.stringify(vals()), d = Draft.get(key);
+  let from = base;
+  if (d) {
+    from = d.base;
+    els.forEach((x, i) => {
+      if (x.value === d.v[i] || (x.tagName === 'SELECT' && ![...x.options].some(o => o.value === d.v[i]))) return;
+      x.value = d.v[i]; if (x.tagName === 'SELECT') x.onchange?.();
+    });
+  }
+  const save = () => { const v = vals(); if (JSON.stringify(v) === orig) Draft.del(key); else Draft.set(key, v, from); };
+  els.forEach(x => { x.addEventListener('input', save); x.addEventListener('change', save); });
+  return d;
+}
+/* Wie bindDraft, für Fenster mit „Abbrechen“: das verwirft den Entwurf, Tippen daneben oder „Zurück“ am Handy nicht */
+function formDraft(key, ids, base) {
+  const d = bindDraft(key, ids, base);
+  dlg.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => Draft.del(key)));
+  // Hinweis im Fenster selbst, eine Meldung unten läge dahinter
+  if (d) dlg.querySelector('.db').insertAdjacentHTML('afterbegin', `<p class="hint" id="drNote" role="status" style="margin-top:0">Dein angefangener Text ist wieder da.${base && d.base !== base ? ' <b>Achtung: Die Notiz wurde inzwischen geändert. Speichern überschreibt diese Änderung.</b>' : ''}</p>`);
+}
+/* Listen: Text im Feld „Neuer Eintrag“ */
+$('#view').addEventListener('input', ev => { const f = ev.target.closest('[data-add]'); if (f) { if (ev.target.value) Draft.set('item:' + f.dataset.add, ev.target.value); else Draft.del('item:' + f.dataset.add); } });
+$('#view').addEventListener('submit', ev => { const f = ev.target.closest('[data-add]'); if (f) Draft.del('item:' + f.dataset.add); }, true);
+/* Nach einem Neustart der App dort weitermachen, wo zuletzt getippt wurde (nur innerhalb einer Stunde) */
+function resumeDraft(r) {
+  if (dlg.open || !r || Date.now() - r.ts > 36e5 || !Draft.get(r.k)) return;
+  const [kind, id] = r.k.split(':');
+  if (kind === 'item') { if (S.lists.some(l => l.id === id)) location.hash = 'listen'; }
+  else if (kind === 'list') { if (anyEdit()) listForm(); }
+  else if (kind === 'evnote') { if (S.events.some(e => e.id === id)) showEvent(id, r.d); }
+  else if (id === 'new') { if (anyEdit()) noteForm(); }
+  else { const n = S.notes.find(x => x.id === id); if (n && canEdit(n.cal)) noteForm(n); }
+}
+
 /* ---------- Fotos ---------- */
 const urlCache = new Map();
 async function photoUrls(paths) {
@@ -604,7 +652,8 @@ function showEvent(id, date, keep) {
   $('#join') && ($('#join').onclick = () => upd({people: [...e.people, S.me]}, `ist bei „${e.title}“ dabei`));
   $('#leave') && ($('#leave').onclick = () => upd({people: e.people.filter(p => p !== S.me)}, `hat für „${e.title}“ abgesagt`));
   dlg.querySelectorAll('[data-dc]').forEach(b => b.onclick = () => run(sb.from('comments').delete().eq('id', b.dataset.dc)));
-  $('#nn-s') && ($('#nn-s').onclick = async () => { const t = $('#nn-t').value.trim() || 'Notiz', x = $('#nn-x').value.trim(); if (await run(sb.from('notes').insert({calendar_id: e.cal, event_id: e.id, title: t, body: x}), 'Notiz angehängt')) act(e.cal, `hat eine Notiz an „${e.title}“ gehängt`, e.id, date); });
+  if ($('#nn-x') && bindDraft('evnote:' + e.id, ['nn-t', 'nn-x'])) $('#nn-x').closest('details').open = true;
+  $('#nn-s') && ($('#nn-s').onclick = async () => { const t = $('#nn-t').value.trim() || 'Notiz', x = $('#nn-x').value.trim(); if (await run(sb.from('notes').insert({calendar_id: e.cal, event_id: e.id, title: t, body: x}), 'Notiz angehängt')) { Draft.del('evnote:' + e.id); act(e.cal, `hat eine Notiz an „${e.title}“ gehängt`, e.id, date); } });
   $('#nn-l') && ($('#nn-l').onclick = () => run(sb.from('notes').update({event_id: e.id}).eq('id', $('#nn-e').value), 'Notiz verknüpft'));
   dlg.querySelectorAll('[data-unlink]').forEach(b => b.onclick = () => run(sb.from('notes').update({event_id: null}).eq('id', b.dataset.unlink)));
   $('#edt') && ($('#edt').onclick = () => { openEv = null; eventForm(e); });
@@ -727,17 +776,20 @@ function renderLists() {
 }
 function bindLists() {
   const v = $('#view'), L = id => S.lists.find(x => x.id === id);
+  v.querySelectorAll('[data-add]').forEach(f => { const d = Draft.get('item:' + f.dataset.add); if (d) f.querySelector('input').value = d.v; });
   v.querySelectorAll('input[data-i]').forEach(c => c.onchange = async () => { const l = L(c.dataset.l), i = l.items.find(x => x.id === c.dataset.i); i.done = c.checked; c.closest('.li').classList.toggle('done', c.checked); if (await run(sb.from('list_items').update({done: c.checked}).eq('id', i.id)) && c.checked) act(l.cal, `hat „${i.text}“ abgehakt`); });
   v.querySelectorAll('[data-di]').forEach(b => b.onclick = async () => { const l = L(b.dataset.l), i = l.items.find(x => x.id === b.dataset.di); l.items = l.items.filter(x => x !== i); render(); if (await run(sb.from('list_items').delete().eq('id', i.id))) toast('Eintrag gelöscht', () => run(sb.from('list_items').insert({id: i.id, list_id: l.id, text: i.text, done: i.done}))); });
   v.querySelectorAll('[data-add]').forEach(f => f.onsubmit = async ev => { ev.preventDefault(); const inp = f.querySelector('input'), t = inp.value.trim(); if (!t) return; const l = L(f.dataset.add); inp.value = ''; l.items.push({id: uuid(), text: t, done: false}); render(); setTimeout(() => $(`[data-add="${l.id}"] input`)?.focus(), 0); if (await run(sb.from('list_items').insert({list_id: l.id, text: t}))) act(l.cal, `hat „${t}“ zu „${l.name}“ hinzugefügt`); });
   v.querySelectorAll('[data-clear]').forEach(b => b.onclick = async () => { const l = L(b.dataset.clear), done = l.items.filter(i => i.done); if (!done.length) return; l.items = l.items.filter(i => !i.done); render(); if (await run(sb.from('list_items').delete().in('id', done.map(i => i.id)))) toast('Erledigte entfernt', () => run(sb.from('list_items').insert(done.map(i => ({id: i.id, list_id: l.id, text: i.text, done: true}))))); });
   v.querySelectorAll('[data-dl]').forEach(b => b.onclick = () => { const l = L(b.dataset.dl); confirmDlg('Liste löschen?', `„${l.name}“ wird mit allen Einträgen für alle gelöscht.`, 'Löschen', async () => { if (await run(sb.from('lists').delete().eq('id', l.id), 'Liste gelöscht')) act(l.cal, `hat die Liste „${l.name}“ gelöscht`); }); });
   v.querySelectorAll('[data-cl]').forEach(b => b.onclick = () => copyList(L(b.dataset.cl)));
-  $('#newList') && ($('#newList').onclick = () => {
-    const cs = myCals().filter(c => canEdit(c.id));
-    openDlg('Neue Liste', `<label for="nl-n">Name</label><input id="nl-n" maxlength="80" placeholder="z. B. Einkaufsliste, To-dos Umzug"><label for="nl-c">Kalender</label><select id="nl-c">${cs.map(c => `<option value="${esc(c.id)}" ${c.id === active ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>`, `<button class="sec" data-close>Abbrechen</button><button class="pri" id="nl-s">Anlegen</button>`);
-    $('#nl-s').onclick = async () => { const n = $('#nl-n').value.trim(); if (!n) return; const cid = $('#nl-c').value; if (await run(sb.from('lists').insert({calendar_id: cid, name: n}), 'Liste angelegt')) { act(cid, `hat die Liste „${n}“ angelegt`); dlg.close(); } };
-  });
+  $('#newList') && ($('#newList').onclick = listForm);
+}
+function listForm() {
+  const cs = myCals().filter(c => canEdit(c.id));
+  openDlg('Neue Liste', `<label for="nl-n">Name</label><input id="nl-n" maxlength="80" placeholder="z. B. Einkaufsliste, To-dos Umzug"><label for="nl-c">Kalender</label><select id="nl-c">${cs.map(c => `<option value="${esc(c.id)}" ${c.id === active ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>`, `<button class="sec" data-close>Abbrechen</button><button class="pri" id="nl-s">Anlegen</button>`);
+  $('#nl-s').onclick = async () => { const n = $('#nl-n').value.trim(); if (!n) return; const cid = $('#nl-c').value; if (await run(sb.from('lists').insert({calendar_id: cid, name: n}), 'Liste angelegt')) { Draft.del('list:new'); act(cid, `hat die Liste „${n}“ angelegt`); dlg.close(); } };
+  formDraft('list:new', ['nl-n', 'nl-c']);
 }
 
 function calSelect(id, sel) { return `<select id="${id}">${myCals().filter(c => canEdit(c.id)).map(c => `<option value="${esc(c.id)}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>`; }
@@ -791,9 +843,11 @@ function noteForm(n) {
   <label for="no-c">Kalender</label><select id="no-c">${cs.map(c => `<option value="${esc(c.id)}" ${c.id === n.cal ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
   <label for="no-e">An Termin anhängen</label><select id="no-e">${evOpts(n.cal)}</select>`, `<button class="sec" data-close>Abbrechen</button><button class="pri" id="no-s">Speichern</button>`);
   $('#no-c').onchange = () => { n.eventId = ''; $('#no-e').innerHTML = evOpts($('#no-c').value); };
+  const key = 'note:' + (n.id || 'new');
+  formDraft(key, ['no-t', 'no-x', 'no-c', 'no-e'], n.ts);
   $('#no-s').onclick = async () => {
     const t = $('#no-t').value.trim() || 'Notiz', row = {title: t, body: $('#no-x').value, calendar_id: $('#no-c').value, event_id: $('#no-e').value || null};
-    if (await run(n.id ? sb.from('notes').update(row).eq('id', n.id) : sb.from('notes').insert(row), 'Notiz gespeichert')) { act(row.calendar_id, `hat die Notiz „${t}“ ${n.id ? 'geändert' : 'angelegt'}`); dlg.close(); }
+    if (await run(n.id ? sb.from('notes').update(row).eq('id', n.id) : sb.from('notes').insert(row), 'Notiz gespeichert')) { Draft.del(key); act(row.calendar_id, `hat die Notiz „${t}“ ${n.id ? 'geändert' : 'angelegt'}`); dlg.close(); }
   };
 }
 function bindNotes() {
@@ -1042,7 +1096,7 @@ function profileDialog() {
   $('#pf-s').onclick = async () => { const n = $('#pf-n').value.trim(); if (!n) { toast('Bitte einen Namen eingeben.'); return; } if (await run(sb.from('profiles').update({name: n, color: dlg.querySelector('[name=pc]:checked')?.value || me.color}).eq('id', S.me), 'Profil gespeichert')) { LS.set('named:' + S.me, 1); dlg.close(); } };
   $('#pf-out').onclick = logout;
 }
-async function logout() { if (dlg.open) dlg.close(); LS.del('cache:' + S.me); if (pushOK()) await pushOff(true); await sb.auth.signOut(); location.hash = ''; location.reload(); }
+async function logout() { if (dlg.open) dlg.close(); LS.del('cache:' + S.me); Draft.clear(); if (pushOK()) await pushOff(true); await sb.auth.signOut(); location.hash = ''; location.reload(); }
 function bindGroups() {
   const v = $('#view');
   v.querySelectorAll('[data-newcal]').forEach(b => b.onclick = () => calDialog());
@@ -1098,7 +1152,7 @@ $('#view').addEventListener('dblclick', ev => { const day = ev.target.closest('[
 $('#view').addEventListener('keydown', ev => { const day = ev.target.closest('[data-day]'); if (day && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); U.sel = day.dataset.day; renderView(); $(`[data-day="${U.sel}"]`)?.focus(); } });
 dlg.addEventListener('click', ev => { if (ev.target === dlg) { dlg.close(); return; } const b = ev.target.closest('.chip[data-ev]'); if (b) showEvent(b.dataset.ev, b.dataset.d); });
 document.addEventListener('keydown', ev => { if (dlg.open || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return; if (U.tab === 'kalender' && !U.q) { if (ev.key === 'ArrowLeft') shift(-1); if (ev.key === 'ArrowRight') shift(1); } });
-function route() { const h = location.hash.slice(1); if (h.includes('access_token') || h.includes('error')) return; const old = U.tab; U.tab = isTab(h) ? h : 'kalender'; if (started) { if (U.tab !== old && !U.jump) scrollTo(0, 0); render(); } }
+function route() { const h = location.hash.slice(1); if (h.includes('access_token') || h.includes('error')) return; const old = U.tab; U.tab = isTab(h) ? h : 'kalender'; if (started) { if (old === 'listen' && U.tab !== old) Draft.left(); if (U.tab !== old && !U.jump) scrollTo(0, 0); render(); } }
 window.addEventListener('hashchange', route);
 
 /* ---------- Erinnerungen ---------- */
@@ -1167,7 +1221,8 @@ async function start(session) {
   const cached = LS.get('cache:' + S.me, null);
   if (cached && cached.me === S.me) { S = Object.assign(cached, {email: session.user.email}); loaded = true; }
   $('#boot').hidden = true; $('#auth').hidden = true; $('#app').hidden = false; $('#tabbar').hidden = false;
-  route(); render();
+  const res = LS.get('openEv', null) ? null : LS.get('resume:' + S.me, null), early = loaded && !/^note:(?!new)/.test(res?.k); // bearbeitete Notizen erst mit frischem Stand öffnen
+  route(); render(); if (early) resumeDraft(res);
   try { await load(); S.email = session.user.email; setSync(true); } catch (e) { console.error(e); setSync(false); toast(errMsg(e)); }
   const tok = LS.get('invite', null);
   if (tok) {
@@ -1176,7 +1231,7 @@ async function start(session) {
     if (error) toast(errMsg(error));
     else { try { await load(); } catch (e) {} active = cid; LS.set('active', cid); toast(`Willkommen im Kalender „${cal(cid)?.name || ''}“!`); }
   }
-  render();
+  render(); if (!early) resumeDraft(res);
   const me = user(S.me);
   if (!LS.get('named:' + S.me, 0) && (!me.name || me.name === (S.email || '').split('@')[0].slice(0, 40))) {
     openDlg('Schön, dass du da bist!', `<p>Wie sollen dich die anderen in Primetime sehen?</p><label for="pf-n">Dein Name</label><input id="pf-n" maxlength="40" value="" placeholder="z. B. Mama, Andi, Lena"><label>Deine Farbe</label><div class="sw">${COLORS.map((c, i) => `<input type="radio" name="pc" id="pc-${i}" value="${c}" ${me.color === c ? 'checked' : ''}><label for="pc-${i}" style="background:${c}"></label>`).join('')}</div>`, `<button class="pri" id="pf-s">Los geht's</button>`);
