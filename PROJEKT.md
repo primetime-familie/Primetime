@@ -30,6 +30,10 @@ drei Punkte: Kalender, Listen, Mehr. „Neues“ öffnet die Glocke (Zahl = unge
 Termin öffnet sich als ganze Seite. Am PC bleibt die Seitenleiste mit allen Bereichen.
 In Listen rutscht Abgehaktes nach unten in den Bereich „Erledigt“ (auf- und zuklappbar, pro Gerät gemerkt).
 
+**Entwürfe:** Angefangene Notizen, neue Listen und Listeneinträge werden beim Tippen auf dem Gerät gesichert
+(`Draft` in `app.js`, localStorage) und nach App-Wechsel oder Neustart wieder eingesetzt. „Abbrechen“, Speichern
+und Abmelden löschen sie, sonst verfallen sie nach 30 Tagen.
+
 ## Technik
 | Teil | Lösung |
 |---|---|
