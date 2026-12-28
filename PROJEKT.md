@@ -29,6 +29,7 @@ die Terminnamen direkt in den Tagen (mehrtägige als durchgehender Balken, höch
 wechselt man durch Wischen nach links oder rechts (oder mit den Pfeilen). Das Menü hat
 drei Punkte: Kalender, Listen, Mehr. „Neues“ öffnet die Glocke (Zahl = ungelesen, pro Gerät gemerkt). Ein
 Termin öffnet sich als ganze Seite. Am PC bleibt die Seitenleiste mit allen Bereichen.
+In Listen rutscht Abgehaktes nach unten in den Bereich „Erledigt“ (auf- und zuklappbar, pro Gerät gemerkt).
 
 **Entwürfe:** Angefangene Termine (ohne neu gewählte Fotos/Dokumente), Notizen, neue Listen und Listeneinträge werden beim Tippen auf dem Gerät gesichert
 (`Draft` in `app.js`, localStorage) und nach App-Wechsel oder Neustart wieder eingesetzt. „Abbrechen“, Speichern

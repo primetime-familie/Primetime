@@ -108,7 +108,7 @@ async function load() {
   const byEv = new Map(N.events.map(e => [e.id, e]));
   for (const c of co) byEv.get(c.event_id)?.comments.push({id: c.id, uid: c.user_id, text: c.body, ts: Date.parse(c.created_at)});
   N.notes = no.map(n => ({id: n.id, cal: n.calendar_id, title: n.title, text: n.body, eventId: n.event_id || '', uid: n.user_id, ts: Date.parse(n.updated_at)}));
-  N.lists = li.map(l => ({id: l.id, cal: l.calendar_id, name: l.name, items: it.filter(i => i.list_id === l.id).map(i => ({id: i.id, text: i.text, done: i.done, ts: i.created_at}))}));
+  N.lists = li.map(l => ({id: l.id, cal: l.calendar_id, name: l.name, items: it.filter(i => i.list_id === l.id).map(i => ({id: i.id, text: i.text, done: ticks.get(i.id) ?? i.done, ts: i.created_at}))}));
   N.polls = po.map(p => ({id: p.id, cal: p.calendar_id, title: p.title, by: p.created_by, startT: p.start_time, closed: p.closed, options: op.filter(o => o.poll_id === p.id).map(o => ({id: o.id, date: o.day, votes: vo.filter(v => v.option_id === o.id).map(v => v.user_id)}))}));
   N.activity = ac.map(a => ({ts: Date.parse(a.created_at), uid: a.user_id, cal: a.calendar_id, text: a.text, ev: a.event_id || '', day: a.day || ''}));
   S = N; loaded = true;
@@ -834,18 +834,36 @@ function parseIcs(txt, cid) {
 }
 
 /* ---------- Listen ---------- */
+/* Abgehaktes steht unten unter „Erledigt“. Zugeklappte Bereiche merkt sich das Gerät. */
+const doneShut = () => LS.get('doneShut', []);
+/* Gerade gesetzte Haken: eine Antwort, die vor dem Speichern abgefragt wurde, soll den Eintrag nicht zurückspringen lassen. */
+const ticks = new Map();
 function renderLists() {
   const ls = S.lists.filter(l => shown(l.cal));
   return `<div class="bar"><h2>Listen</h2>${anyEdit() ? `<button class="pri" id="newList">+ Neue Liste</button>` : ''}</div>
-  <div class="grid2">${ls.map(l => { const ed = canEdit(l.cal), open = l.items.filter(i => !i.done).length; return `<div class="card"><h3><span class="dot" style="background:${esc(cal(l.cal).color)}"></span><span style="flex:1">${esc(l.name)}</span><span class="tag">${open} offen</span></h3>
-   ${l.items.map(i => `<div class="li ${i.done ? 'done' : ''}"><input type="checkbox" id="i-${esc(i.id)}" data-l="${esc(l.id)}" data-i="${esc(i.id)}" ${i.done ? 'checked' : ''} ${ed ? '' : 'disabled'}><span><label for="i-${esc(i.id)}" style="display:inline;margin:0;font-weight:500;font-size:16px">${esc(i.text)}</label></span>${ed ? `<button class="x" data-di="${esc(i.id)}" data-l="${esc(l.id)}" aria-label="Eintrag löschen">✕</button>` : ''}</div>`).join('') || '<p class="empty">Noch leer.</p>'}
-   ${ed ? `<form class="row" data-add="${esc(l.id)}"><input maxlength="300" placeholder="Neuer Eintrag" aria-label="Neuer Eintrag in ${esc(l.name)}"><button class="pri">+</button></form>
-   <div class="row"><button class="sec" data-clear="${esc(l.id)}">Erledigte entfernen</button><button class="sec" data-cl="${esc(l.id)}">Kopieren</button>${isAdmin(l.cal) ? `<button class="dan" data-dl="${esc(l.id)}">Liste löschen</button>` : ''}</div>` : ''}</div>`; }).join('') || '<p class="empty">Noch keine Listen.</p>'}</div>`;
+  <div class="grid2">${ls.map(l => { const ed = canEdit(l.cal), todo = l.items.filter(i => !i.done), done = l.items.filter(i => i.done);
+   const row = i => `<div class="li ${i.done ? 'done' : ''}"><input type="checkbox" id="i-${esc(i.id)}" data-l="${esc(l.id)}" data-i="${esc(i.id)}" ${i.done ? 'checked' : ''} ${ed ? '' : 'disabled'}><span><label for="i-${esc(i.id)}" style="display:inline;margin:0;font-weight:500;font-size:16px">${esc(i.text)}</label></span>${ed ? `<button class="x" data-di="${esc(i.id)}" data-l="${esc(l.id)}" aria-label="Eintrag löschen">✕</button>` : ''}</div>`;
+   return `<div class="card"><h3><span class="dot" style="background:${esc(cal(l.cal).color)}"></span><span style="flex:1">${esc(l.name)}</span><span class="tag">${todo.length} offen</span></h3>
+   ${todo.map(row).join('') || `<p class="empty">${done.length ? 'Alles erledigt.' : 'Noch leer.'}</p>`}
+   ${ed ? `<form class="row" data-add="${esc(l.id)}"><input maxlength="300" placeholder="Neuer Eintrag" aria-label="Neuer Eintrag in ${esc(l.name)}"><button class="pri">+</button></form>` : ''}
+   ${done.length ? `<details class="donel" data-done="${esc(l.id)}" ${doneShut().includes(l.id) ? '' : 'open'}><summary>Erledigt (${done.length})</summary>${done.map(row).join('')}</details>` : ''}
+   ${ed ? `<div class="row"><button class="sec" data-clear="${esc(l.id)}">Erledigte entfernen</button><button class="sec" data-cl="${esc(l.id)}">Kopieren</button>${isAdmin(l.cal) ? `<button class="dan" data-dl="${esc(l.id)}">Liste löschen</button>` : ''}</div>` : ''}</div>`; }).join('') || '<p class="empty">Noch keine Listen.</p>'}</div>`;
 }
 function bindLists() {
   const v = $('#view'), L = id => S.lists.find(x => x.id === id);
   v.querySelectorAll('[data-add]').forEach(f => { const d = Draft.get('item:' + f.dataset.add); if (d) f.querySelector('input').value = d.v; });
-  v.querySelectorAll('input[data-i]').forEach(c => c.onchange = async () => { const l = L(c.dataset.l), i = l.items.find(x => x.id === c.dataset.i); i.done = c.checked; c.closest('.li').classList.toggle('done', c.checked); if (await run(sb.from('list_items').update({done: c.checked}).eq('id', i.id)) && c.checked) act(l.cal, `hat „${i.text}“ abgehakt`); });
+  v.querySelectorAll('input[data-i]').forEach(c => c.onchange = async () => {
+    const l = L(c.dataset.l), i = l.items.find(x => x.id === c.dataset.i), on = c.checked;
+    i.done = on; ticks.set(i.id, on); render(); document.getElementById('i-' + i.id)?.focus({preventScroll: true});
+    if (await run(sb.from('list_items').update({done: on}).eq('id', i.id))) {
+      if (on) act(l.cal, `hat „${i.text}“ abgehakt`);
+      setTimeout(() => { if (ticks.get(i.id) === on) ticks.delete(i.id); }, 2000);
+    } else {
+      ticks.delete(i.id);
+      const cur = L(l.id)?.items.find(x => x.id === i.id); if (cur) { cur.done = !on; render(); }
+    }
+  });
+  v.querySelectorAll('[data-done]').forEach(d => d.ontoggle = () => { const r = doneShut().filter(x => x !== d.dataset.done); LS.set('doneShut', d.open ? r : [...r, d.dataset.done]); });
   v.querySelectorAll('[data-di]').forEach(b => b.onclick = async () => { const l = L(b.dataset.l), i = l.items.find(x => x.id === b.dataset.di); l.items = l.items.filter(x => x !== i); render(); if (await run(sb.from('list_items').delete().eq('id', i.id))) toast('Eintrag gelöscht', () => run(sb.from('list_items').insert({id: i.id, list_id: l.id, text: i.text, done: i.done}))); });
   v.querySelectorAll('[data-add]').forEach(f => f.onsubmit = async ev => { ev.preventDefault(); const inp = f.querySelector('input'), t = inp.value.trim(); if (!t) return; const l = L(f.dataset.add); inp.value = ''; l.items.push({id: uuid(), text: t, done: false}); render(); setTimeout(() => $(`[data-add="${l.id}"] input`)?.focus(), 0); if (await run(sb.from('list_items').insert({list_id: l.id, text: t}))) act(l.cal, `hat „${t}“ zu „${l.name}“ hinzugefügt`); });
   v.querySelectorAll('[data-clear]').forEach(b => b.onclick = async () => { const l = L(b.dataset.clear), done = l.items.filter(i => i.done); if (!done.length) return; l.items = l.items.filter(i => !i.done); render(); if (await run(sb.from('list_items').delete().in('id', done.map(i => i.id)))) toast('Erledigte entfernt', () => run(sb.from('list_items').insert(done.map(i => ({id: i.id, list_id: l.id, text: i.text, done: true}))))); });
