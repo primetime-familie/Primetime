@@ -369,7 +369,7 @@ function download(name, text, type) {
 const Draft = {
   all() { const d = LS.get('drafts:' + S.me, {}); for (const k in d) if (Date.now() - d[k].ts > 30 * 864e5) delete d[k]; return d; },
   get(k) { return this.all()[k]; },
-  set(k, v, base) { const d = this.all(); d[k] = {v, base, ts: Date.now()}; LS.set('drafts:' + S.me, d); LS.set('resume:' + S.me, {k, d: openEv?.date, ts: Date.now()}); },
+  set(k, v, base) { const d = this.all(); d[k] = {v, base, ts: Date.now()}; LS.set('drafts:' + S.me, d); LS.set('resume:' + S.me, {k, d: openEv?.date || (k === 'event:new' ? base : undefined), ts: Date.now()}); },
   del(k) { const d = this.all(); delete d[k]; LS.set('drafts:' + S.me, d); this.left(k); },
   left(k) { if (!k || LS.get('resume:' + S.me, null)?.k === k) LS.del('resume:' + S.me); },
   clear() { LS.del('drafts:' + S.me); LS.del('resume:' + S.me); }
@@ -394,8 +394,11 @@ function bindDraft(key, ids, base = 0) {
 function formDraft(key, ids, base) {
   const d = bindDraft(key, ids, base);
   dlg.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => Draft.del(key)));
-  // Hinweis im Fenster selbst, eine Meldung unten läge dahinter
-  if (d) dlg.querySelector('.db').insertAdjacentHTML('afterbegin', `<p class="hint" id="drNote" role="status" style="margin-top:0">Dein angefangener Text ist wieder da.${base && d.base !== base ? ' <b>Achtung: Die Notiz wurde inzwischen geändert. Speichern überschreibt diese Änderung.</b>' : ''}</p>`);
+  if (d) draftNote(base && d.base !== base && 'Die Notiz');
+}
+/* Hinweis im Fenster selbst, eine Meldung unten läge dahinter */
+function draftNote(changed, extra) {
+  dlg.querySelector('.db').insertAdjacentHTML('afterbegin', `<p class="hint" id="drNote" role="status" style="margin-top:0">Deine angefangenen Angaben sind wieder da.${changed ? ` <b>Achtung: ${changed} wurde inzwischen geändert. Speichern überschreibt diese Änderung.</b>` : ''}${extra ? ` <b>${extra}</b>` : ''}</p>`);
 }
 /* Listen: Text im Feld „Neuer Eintrag“ */
 $('#view').addEventListener('input', ev => { const f = ev.target.closest('[data-add]'); if (f) { if (ev.target.value) Draft.set('item:' + f.dataset.add, ev.target.value); else Draft.del('item:' + f.dataset.add); } });
@@ -406,6 +409,7 @@ function resumeDraft(r) {
   const [kind, id] = r.k.split(':');
   if (kind === 'item') { if (S.lists.some(l => l.id === id)) location.hash = 'listen'; }
   else if (kind === 'list') { if (anyEdit()) listForm(); }
+  else if (kind === 'event') { if (id === 'new') { if (anyEdit()) eventForm(null, r.d, true); } else { const e = S.events.find(x => x.id === id); if (e && canEdit(e.cal)) eventForm(e); } }
   else if (kind === 'evnote') { if (S.events.some(e => e.id === id)) showEvent(id, r.d); }
   else if (id === 'new') { if (anyEdit()) noteForm(); }
   else { const n = S.notes.find(x => x.id === id); if (n && canEdit(n.cal)) noteForm(n); }
@@ -464,8 +468,8 @@ function titleTemplates(cs) {
   }
   return [...best.values()].sort((a, b) => b.start.localeCompare(a.start)).slice(0, 300);
 }
-function eventForm(e, date) {
-  const edit = !!e;
+function eventForm(e, date, resumed) {
+  const edit = !!e, key = 'event:' + (e?.id || 'new'), base = edit ? JSON.stringify(evToRow(e)) : date || today();
   const cs = myCals().filter(c => canEdit(c.id));
   if (!cs.length) { toast('Du hast in keinem Kalender Schreibrechte.'); return; }
   e = e || {cal: (active !== 'all' && canEdit(active)) ? active : cs[0].id, title: '', start: date || today(), end: '', startT: '', endT: '', allDay: false, loc: '', addr: '', desc: '', color: '', people: [S.me], rec: 'none', until: '', remind: '', photos: [], docs: []};
@@ -520,9 +524,9 @@ function eventForm(e, date) {
   // Datumsauswahl: Ende und „Bis“ nie vor dem Beginn
   const mins = () => { const v = $('#f-start').value; $('#f-end').min = v; $('#f-until').min = v; }; mins(); days(); sums();
   $('#f-start').addEventListener('change', mins);
+  let applied = '';
   if (!edit) {
     // Gleicher Name wie ein früherer Termin → Uhrzeit, Ort, Personen usw. übernehmen (Datum bleibt)
-    let applied = '';
     const fill = () => {
       const t = $('#f-title').value.trim().toLowerCase(); if (!t || t === applied) return;
       const src = titleTemplates(cs).find(x => x.title.toLowerCase() === t); if (!src) return;
@@ -570,8 +574,33 @@ function eventForm(e, date) {
       if (pendingDocs.length >= 30) { toast('Höchstens 30 Dokumente pro Termin.'); break; }
       pendingDocs.push({name: f.name.slice(-120), size: f.size, type, file: f});
     }
-    ev.target.value = ''; drawDocs(); }; inp.click(); };
-  $('#addPh').onclick = () => { $('#photoFile').onchange = async ev => { for (const f of ev.target.files) { try { const blob = await shrink(f); pendingPhotos.push({blob, url: URL.createObjectURL(blob)}); } catch (x) { toast(x.message); } } ev.target.value = ''; drawPh(); }; $('#photoFile').click(); };
+    ev.target.value = ''; drawDocs(); save(); }; inp.click(); };
+  $('#addPh').onclick = () => { $('#photoFile').onchange = async ev => { for (const f of ev.target.files) { try { const blob = await shrink(f); pendingPhotos.push({blob, url: URL.createObjectURL(blob)}); } catch (x) { toast(x.message); } } ev.target.value = ''; drawPh(); save(); }; $('#photoFile').click(); };
+  // Entwurf: alle Angaben außer neu gewählten Fotos und Dokumenten (die passen nicht in den Gerätespeicher)
+  const F = ['f-title', 'f-start', 'f-st', 'f-et', 'f-loc', 'f-addr', 'f-rem', 'f-rec', 'f-until', 'f-end', 'f-desc', 'f-cal'];
+  const vals = () => ({f: F.map(id => $('#' + id).value), all: $('#f-all').checked, pp: [...dlg.querySelectorAll('[name=pp]:checked')].map(i => i.value), col: dlg.querySelector('[name=col]:checked')?.value || ''});
+  const orig = JSON.stringify(vals()), d = Draft.get(key);
+  let from = base;
+  const save = () => {
+    if (!$('#ef')) return;
+    const v = vals(), files = pendingPhotos.some(p => !p.path) || pendingDocs.some(x => x.file);
+    if (JSON.stringify(v) === orig && !files) Draft.del(key); else Draft.set(key, {...v, files}, from);
+  };
+  if (d) {
+    const v = d.v; if (edit) from = d.base;
+    const keepDate = edit || resumed || d.base === base; // für einen anderen Tag geöffnet: der angetippte Tag gilt
+    if (!lockCal && cs.some(c => c.id === v.f[11]) && v.f[11] !== $('#f-cal').value) { $('#f-cal').value = v.f[11]; $('#f-cal').onchange(); }
+    F.forEach((id, i) => { if (id !== 'f-cal' && (keepDate || !['f-start', 'f-end', 'f-until'].includes(id))) $('#' + id).value = v.f[i]; });
+    $('#f-all').checked = v.all; tm();
+    dlg.querySelectorAll('[name=pp]').forEach(i => { i.checked = v.pp.includes(i.value); });
+    dlg.querySelectorAll('[name=col]').forEach(i => { i.checked = i.value === v.col; });
+    applied = v.f[0].trim().toLowerCase();
+    mins(); days(); sums();
+    draftNote(edit && d.base !== base && 'Der Termin', v.files && 'Neu gewählte Fotos und Dokumente bitte noch einmal hinzufügen.');
+  }
+  $('#ef').addEventListener('input', save); $('#ef').addEventListener('change', save);
+  dlg.querySelectorAll('[data-dq]').forEach(b => b.addEventListener('click', save));
+  dlg.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => Draft.del(key)));
   $('#saveEv').onclick = async () => {
     const t = $('#f-title').value.trim(); if (!t) { $('#f-title').focus(); toast('Bitte einen Titel eingeben.'); return; }
     const st = $('#f-start').value; if (!st) { toast('Bitte ein Datum wählen.'); return; }
@@ -600,6 +629,7 @@ function eventForm(e, date) {
     const ok = edit ? await run(sb.from('events').update(evToRow(data)).eq('id', id), 'Termin gespeichert')
                     : await run(sb.from('events').insert({id, ...evToRow(data)}), 'Termin angelegt');
     if (!ok) { btn.disabled = false; btn.textContent = 'Termin speichern'; return; }
+    Draft.del(key);
     if (removed.length) sb.storage.from('photos').remove(removed);
     if (removedDocs.length) sb.storage.from('docs').remove(removedDocs);
     act(cid, `hat „${t}“ ${edit ? 'geändert' : 'eingetragen'}`, id, st);
@@ -1221,7 +1251,7 @@ async function start(session) {
   const cached = LS.get('cache:' + S.me, null);
   if (cached && cached.me === S.me) { S = Object.assign(cached, {email: session.user.email}); loaded = true; }
   $('#boot').hidden = true; $('#auth').hidden = true; $('#app').hidden = false; $('#tabbar').hidden = false;
-  const res = LS.get('openEv', null) ? null : LS.get('resume:' + S.me, null), early = loaded && !/^note:(?!new)/.test(res?.k); // bearbeitete Notizen erst mit frischem Stand öffnen
+  const res = LS.get('openEv', null) ? null : LS.get('resume:' + S.me, null), early = loaded && !/^(note|event):(?!new)/.test(res?.k); // Bearbeitetes erst mit frischem Stand öffnen
   route(); render(); if (early) resumeDraft(res);
   try { await load(); S.email = session.user.email; setSync(true); } catch (e) { console.error(e); setSync(false); toast(errMsg(e)); }
   const tok = LS.get('invite', null);
