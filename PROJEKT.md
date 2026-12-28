@@ -52,6 +52,9 @@ Wichtige Namen: Vault-Einträge `pt_notify_url`, `pt_hook_secret`; Function-Secr
 Der öffentliche VAPID-Schlüssel steht in `config.js`.
 
 ## Stolperfallen (gelernt)
+- Live-Aktualisierung: Realtime allein reicht nicht. Handys trennen die Verbindung im Hintergrund, und was in der
+  Zeit passiert, wird nicht nachgeliefert. Die App lädt deshalb nach jedem Verbinden und Aufwecken neu und fragt
+  bei sichtbarer App alle 30 Sekunden klein nach (`check()` in `app.js`), ob es Neues gibt.
 - Supabase-Standard-Mailer schickt nur an Team-Mitglieder (2/Std.) → eigenes SMTP nötig.
   Gmail verlangt ein **App-Passwort**, und das gibt es erst mit **Bestätigung in zwei Schritten**.
 - E-Mail-Vorlagen lassen sich im Free-Plan erst nach eigenem SMTP ändern.

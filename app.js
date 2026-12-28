@@ -95,9 +95,12 @@ const act = (cid, text, ev, day) => sb.from('activity').insert({calendar_id: cid
 const rowToEv = r => ({id: r.id, cal: r.calendar_id, title: r.title, start: r.start_date, end: r.end_date || '', allDay: r.all_day, startT: r.start_time, endT: r.end_time, loc: r.location, addr: r.address, desc: r.description, color: r.color, people: r.people || [], rec: r.rec, until: r.until || '', ex: r.exdates || [], remind: r.remind, photos: r.photos || [], docs: Array.isArray(r.docs) ? r.docs : [], comments: [], by: r.created_by, ts: Date.parse(r.created_at)});
 const evToRow = e => ({calendar_id: e.cal, title: e.title, start_date: e.start, end_date: e.end || null, all_day: !!e.allDay, start_time: e.startT || '', end_time: e.endT || '', location: e.loc || '', address: e.addr || '', description: e.desc || '', color: e.color || '', people: e.people || [], rec: e.rec || 'none', until: e.until || null, exdates: e.ex || [], remind: e.remind || '', photos: e.photos || [], docs: e.docs || []});
 
+let loadNr = 0;
 async function load() {
+  const nr = ++loadNr;
   const q = t => sb.from(t).select('*');
   const res = await Promise.all([q('profiles'), q('calendars').order('created_at'), q('members'), q('events'), q('comments').order('created_at'), q('notes').order('updated_at', {ascending: false}), q('lists').order('created_at'), q('list_items').order('created_at'), q('polls').order('created_at', {ascending: false}), q('poll_options').order('day'), q('poll_votes'), q('activity').order('created_at', {ascending: false}).limit(150)]);
+  if (nr !== loadNr) return; // eine neuere Abfrage läuft schon, alte Antwort verwerfen
   const bad = res.find(r => r.error); if (bad) throw bad.error;
   const [pr, ca, me, ev, co, no, li, it, po, op, vo, ac] = res.map(r => r.data || []);
   const N = empty(); N.me = S.me;
@@ -115,19 +118,46 @@ async function load() {
   if (active !== 'all' && !cal(active)) active = 'all';
   LS.set('cache:' + S.me, S);
 }
-let rt;
+let rt, fails = 0, stamp = '';
 function soon() { clearTimeout(rt); rt = setTimeout(refresh, 300); }
 async function refresh() {
-  try { await load(); setSync(true); } catch (e) { console.error(e); setSync(false); return; }
+  try { await load(); setSync(true); fails = 0; } catch (e) {
+    console.error(e); setSync(false);
+    if (document.visibilityState === 'visible') { clearTimeout(rt); rt = setTimeout(refresh, Math.min(30000, 2000 * 2 ** fails++)); } // z. B. Netz nach dem Aufwecken noch nicht da
+    return;
+  }
   render();
   if (openEv && dlg.open && !dlg.contains(document.activeElement?.closest('input,textarea,select'))) showEvent(openEv.id, openEv.date, true);
 }
 function setSync(ok) { const s = $('#sync'); s.classList.toggle('off', !ok); s.lastChild.textContent = ok ? 'Live' : 'Offline'; s.title = ok ? 'Mit allen Geräten verbunden' : 'Keine Verbindung – Änderungen werden nicht gespeichert'; }
-window.addEventListener('online', soon);
+/* Live-Verbindung: jede Änderung in der Datenbank lädt neu. Nach jedem (Wieder-)Verbinden auch, weil dazwischen etwas verpasst sein kann. */
+function connect() {
+  const old = channel; channel = null;
+  if (old) sb.removeChannel(old);
+  const ch = channel = sb.channel('primetime');
+  ch.on('postgres_changes', {event: '*', schema: 'public'}, soon).subscribe(st => { if (ch !== channel) return; if (st === 'SUBSCRIBED') soon(); else check(); });
+}
+/* Sicherheitsnetz, falls die Live-Verbindung schweigt: kleine Abfrage, ob es Neues gibt, und nur dann alles laden. */
+async function check() {
+  if (!started || document.visibilityState !== 'visible') return;
+  try {
+    const res = await Promise.all([sb.from('events').select('updated_at', {count: 'exact'}).order('updated_at', {ascending: false}).limit(1), sb.from('activity').select('created_at').order('created_at', {ascending: false}).limit(1)]);
+    const bad = res.find(r => r.error); if (bad) throw bad.error;
+    const s = JSON.stringify(res.map(r => [r.count, r.data]));
+    if (s !== stamp) { stamp = s; soon(); } else if (!fails) setSync(true);
+  } catch (e) { console.error(e); setSync(false); }
+}
+function wake() {
+  if (!started || document.visibilityState !== 'visible') return;
+  soon();
+  if (channel && ['closed', 'errored'].includes(channel.state)) connect();
+}
+window.addEventListener('online', wake);
+window.addEventListener('pageshow', e => { if (e.persisted) wake(); });
 window.addEventListener('offline', () => setSync(false));
 let lastDay = today();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') return; const t = today(); if (t !== lastDay) { if (U.sel === lastDay) U.sel = t; if (U.cur === lastDay) U.cur = t; lastDay = t; if (started) renderView(); } });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && started) { soon(); if (U.tab === 'aktivitaet') clearPush(); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && started) { wake(); if (U.tab === 'aktivitaet') clearPush(); } });
 
 /* ---------- Wiederholungen ---------- */
 function step(base, rec, i) {
@@ -1324,8 +1354,7 @@ async function start(session) {
     $('#pf-n').focus();
     $('#pf-s').onclick = async () => { const n = $('#pf-n').value.trim(); if (!n) { toast('Bitte einen Namen eingeben.'); return; } if (await run(sb.from('profiles').update({name: n, color: dlg.querySelector('[name=pc]:checked')?.value || me.color}).eq('id', S.me))) { LS.set('named:' + S.me, 1); dlg.close(); } };
   }
-  if (channel) sb.removeChannel(channel);
-  channel = sb.channel('primetime').on('postgres_changes', {event: '*', schema: 'public'}, soon).subscribe(st => { if (st === 'SUBSCRIBED') setSync(true); else if (st === 'CHANNEL_ERROR' || st === 'TIMED_OUT') setSync(false); });
+  connect(); setInterval(check, 30000);
   setInterval(checkReminders, 30000); setTimeout(checkReminders, 2000);
   pushRefresh();
   const go = LS.get('openEv', null);
