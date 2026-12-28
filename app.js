@@ -111,7 +111,7 @@ async function load() {
   const byEv = new Map(N.events.map(e => [e.id, e]));
   for (const c of co) byEv.get(c.event_id)?.comments.push({id: c.id, uid: c.user_id, text: c.body, ts: Date.parse(c.created_at)});
   N.notes = no.map(n => ({id: n.id, cal: n.calendar_id, title: n.title, text: n.body, eventId: n.event_id || '', uid: n.user_id, ts: Date.parse(n.updated_at)}));
-  N.lists = li.map(l => ({id: l.id, cal: l.calendar_id, name: l.name, items: it.filter(i => i.list_id === l.id).map(i => ({id: i.id, text: i.text, done: i.done, ts: i.created_at}))}));
+  N.lists = li.map(l => ({id: l.id, cal: l.calendar_id, name: l.name, items: it.filter(i => i.list_id === l.id).map(i => ({id: i.id, text: i.text, done: ticks.get(i.id) ?? i.done, ts: i.created_at}))}));
   N.polls = po.map(p => ({id: p.id, cal: p.calendar_id, title: p.title, by: p.created_by, startT: p.start_time, closed: p.closed, options: op.filter(o => o.poll_id === p.id).map(o => ({id: o.id, date: o.day, votes: vo.filter(v => v.option_id === o.id).map(v => v.user_id)}))}));
   N.activity = ac.map(a => ({ts: Date.parse(a.created_at), uid: a.user_id, cal: a.calendar_id, text: a.text, ev: a.event_id || '', day: a.day || ''}));
   S = N; loaded = true;
@@ -283,17 +283,55 @@ function glance() {
 function welcome() {
   return `<div class="welcome"><h2>Willkommen bei Primetime</h2><p>Lege deinen ersten gemeinsamen Kalender an, zum Beispiel „Familie“. Danach kannst du andere per Link einladen.</p><button class="pri" data-newcal style="min-height:50px;padding:0 22px">Ersten Kalender anlegen</button><p class="hint" style="margin-top:14px">Hat dich jemand eingeladen? Öffne einfach den Einladungslink, den du bekommen hast.</p></div>`;
 }
+/* Schwarze oder weiße Schrift, je nachdem, was auf der Terminfarbe besser lesbar ist */
+function inkOn(color) {
+  const h = String(color).replace('#', ''), x = h.length === 3 ? h.replace(/./g, '$&$&') : h;
+  if (!/^[\da-f]{6}$/i.test(x)) return '#fff';
+  const [r, g, b] = [0, 2, 4].map(i => { const v = parseInt(x.slice(i, i + 2), 16) / 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; });
+  return .2126 * r + .7152 * g + .0722 * b > .3 ? '#1c2826' : '#fff';
+}
+/* Verteilt die Termine einer Woche auf Zeilen, damit mehrtägige Termine als durchgehender Balken erscheinen.
+   Ergebnis: lanes[Zeile][Wochentag] = {o | h, from, to}; Reihenfolge: mehrtägig, Feiertag, übrige Termine. */
+function weekLanes(list, days) {
+  const at = d => days.indexOf(d), last = days[6];
+  const segs = list.filter(o => o.date <= last && o.end >= days[0]).map(o => ({o, from: Math.max(0, at(o.date)), to: o.end > last ? 6 : at(o.end)}));
+  const hols = days.flatMap((d, i) => hol(d) ? [{h: hol(d), from: i, to: i}] : []);
+  const multi = g => g.o.date !== g.o.end, lanes = [];
+  for (const g of [...segs.filter(multi), ...hols, ...segs.filter(g => !multi(g))]) {
+    let l = lanes.find(x => !x.slice(g.from, g.to + 1).some(Boolean));
+    if (!l) lanes.push(l = Array(7).fill(null));
+    l.fill(g, g.from, g.to + 1);
+  }
+  return lanes;
+}
+function monthEntry(g, i, days) {
+  if (!g || g.from !== i) return '<span class="ev gap"></span>'; // leer oder vom Balken links daneben überdeckt
+  if (g.h) return `<span class="ev hol">${esc(g.h)}</span>`;
+  const {e, date, end} = g.o, c = evColor(e), full = e.allDay || !e.startT || date !== end;
+  const cls = (full ? ' full' : '') + (date < days[0] ? ' cutl' : '') + (end > days[6] ? ' cutr' : '');
+  return `<span class="ev${cls}" style="--c:${esc(c)};--on:${inkOn(c)};--n:${g.to - g.from + 1}">${full ? '' : `<span class="et">${esc(e.startT)} </span>`}${esc(e.title)}</span>`;
+}
 /* Ein Monatsblatt: Wochentage und 42 Tage */
 function monthGrid(c) {
   const first = new Date(c.getFullYear(), c.getMonth(), 1), start = weekStart(ymd(first)), end = addDays(start, 41);
   const list = occ(ymd(start), ymd(end));
   let cells = '';
-  for (let i = 0; i < 42; i++) {
-    const d = addDays(start, i), s = ymd(d), evs = onDay(list, s), h = hol(s);
-    const wk = addDays(d, -(i % 7)), spare = i > 6 && wk.getMonth() !== c.getMonth(); // ganze Woche im Folgemonat
-    cells += `<div class="cell ${spare ? 'spare' : ''} ${d.getMonth() !== c.getMonth() ? 'out' : ''} ${i % 7 > 4 ? 'we' : ''} ${s === today() ? 'tod' : ''} ${s === U.sel ? 'sel' : ''}" role="button" tabindex="0" data-day="${s}" aria-label="${esc(fDL.format(d))}, ${evs.length} Termine"><span class="num">${d.getDate()}</span>${h ? `<span class="hol">${esc(h)}</span>` : ''}<div class="evs">${evs.slice(0, 3).map(o => `<span class="ev" style="--c:${esc(evColor(o.e))}">${o.e.allDay || !o.e.startT ? '' : esc(o.e.startT) + ' '}${esc(o.e.title)}</span>`).join('')}${evs.length > 3 ? `<span class="more">+${evs.length - 3}</span>` : ''}</div></div>`;
+  for (let w = 0; w < 6; w++) {
+    const dates = Array.from({length: 7}, (_, i) => addDays(start, w * 7 + i)), days = dates.map(ymd);
+    const spare = w > 0 && dates[0].getMonth() !== c.getMonth(); // ganze Woche im Folgemonat
+    const lanes = weekLanes(list, days), show = lanes.length > 4 ? 3 : lanes.length; // sonst drei Zeilen und „+2“
+    dates.forEach((d, i) => {
+      const s = days[i], n = onDay(list, s).length, h = hol(s), more = lanes.slice(show).filter(l => l[i]).length;
+      cells += `<div class="cell ${spare ? 'spare' : ''} ${d.getMonth() !== c.getMonth() ? 'out' : ''} ${i > 4 ? 'we' : ''} ${s === today() ? 'tod' : ''} ${s === U.sel ? 'sel' : ''}" role="button" tabindex="0" data-day="${s}" aria-label="${esc(fDL.format(d))}${h ? ', ' + esc(h) : ''}, ${n} ${n === 1 ? 'Termin' : 'Termine'}"><span class="num">${d.getDate()}</span>${lanes.slice(0, show).map(l => monthEntry(l[i], i, days)).join('')}${more ? `<span class="more">+${more}</span>` : ''}</div>`;
+    });
   }
   return `<div class="month">${WD.map(w => `<div class="wd">${w}</div>`).join('')}${cells}</div>`;
+}
+/* Handy: Nach dem Antippen eines Tages dessen Termine ins Bild holen, falls sie unter dem Monat verdeckt sind */
+let peekT;
+function peekDay() {
+  clearTimeout(peekT); if (!matchMedia('(max-width:899px)').matches) return;
+  peekT = setTimeout(() => { if (!swipe) $('.agenda')?.scrollIntoView({block: 'nearest', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth'}); }, 320); // erst nach einem möglichen Doppeltippen
 }
 function renderCal() {
   if (!myCals().length) return loaded ? welcome() : '<div class="spin">Termine werden geladen …</div>';
@@ -393,6 +431,58 @@ function download(name, text, type) {
   catch (x) { copy(text, 'In die Zwischenablage kopiert'); }
 }
 
+/* ---------- Entwürfe ---------- */
+// Angefangene Texte liegen nur auf diesem Gerät, bis sie gespeichert oder abgebrochen werden. So übersteht das
+// Getippte auch, dass das Handy die App im Hintergrund beendet. „resume“ merkt sich, was gerade offen war.
+const Draft = {
+  all() { const d = LS.get('drafts:' + S.me, {}); for (const k in d) if (Date.now() - d[k].ts > 30 * 864e5) delete d[k]; return d; },
+  get(k) { return this.all()[k]; },
+  set(k, v, base) { const d = this.all(); d[k] = {v, base, ts: Date.now()}; LS.set('drafts:' + S.me, d); LS.set('resume:' + S.me, {k, d: openEv?.date || (k === 'event:new' ? base : undefined), ts: Date.now()}); },
+  del(k) { const d = this.all(); delete d[k]; LS.set('drafts:' + S.me, d); this.left(k); },
+  left(k) { if (!k || LS.get('resume:' + S.me, null)?.k === k) LS.del('resume:' + S.me); },
+  clear() { LS.del('drafts:' + S.me); LS.del('resume:' + S.me); }
+};
+dlg.addEventListener('close', () => { if (S.me) Draft.left(); });
+/* Felder eines Fensters laufend sichern und einen vorhandenen Entwurf einsetzen. base = Stand des Originals beim Bearbeiten */
+function bindDraft(key, ids, base = 0) {
+  const els = ids.map(id => $('#' + id)), vals = () => els.map(x => x.value), orig = JSON.stringify(vals()), d = Draft.get(key);
+  let from = base;
+  if (d) {
+    from = d.base;
+    els.forEach((x, i) => {
+      if (x.value === d.v[i] || (x.tagName === 'SELECT' && ![...x.options].some(o => o.value === d.v[i]))) return;
+      x.value = d.v[i]; if (x.tagName === 'SELECT') x.onchange?.();
+    });
+  }
+  const save = () => { const v = vals(); if (JSON.stringify(v) === orig) Draft.del(key); else Draft.set(key, v, from); };
+  els.forEach(x => { x.addEventListener('input', save); x.addEventListener('change', save); });
+  return d;
+}
+/* Wie bindDraft, für Fenster mit „Abbrechen“: das verwirft den Entwurf, Tippen daneben oder „Zurück“ am Handy nicht */
+function formDraft(key, ids, base) {
+  const d = bindDraft(key, ids, base);
+  dlg.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => Draft.del(key)));
+  if (d) draftNote(base && d.base !== base && 'Die Notiz');
+}
+/* Hinweis im Fenster selbst, eine Meldung unten läge dahinter */
+function draftNote(changed, extra) {
+  dlg.querySelector('.db').insertAdjacentHTML('afterbegin', `<p class="hint" id="drNote" role="status" style="margin-top:0">Deine angefangenen Angaben sind wieder da.${changed ? ` <b>Achtung: ${changed} wurde inzwischen geändert. Speichern überschreibt diese Änderung.</b>` : ''}${extra ? ` <b>${extra}</b>` : ''}</p>`);
+}
+/* Listen: Text im Feld „Neuer Eintrag“ */
+$('#view').addEventListener('input', ev => { const f = ev.target.closest('[data-add]'); if (f) { if (ev.target.value) Draft.set('item:' + f.dataset.add, ev.target.value); else Draft.del('item:' + f.dataset.add); } });
+$('#view').addEventListener('submit', ev => { const f = ev.target.closest('[data-add]'); if (f) Draft.del('item:' + f.dataset.add); }, true);
+/* Nach einem Neustart der App dort weitermachen, wo zuletzt getippt wurde (nur innerhalb einer Stunde) */
+function resumeDraft(r) {
+  if (dlg.open || !r || Date.now() - r.ts > 36e5 || !Draft.get(r.k)) return;
+  const [kind, id] = r.k.split(':');
+  if (kind === 'item') { if (S.lists.some(l => l.id === id)) location.hash = 'listen'; }
+  else if (kind === 'list') { if (anyEdit()) listForm(); }
+  else if (kind === 'event') { if (id === 'new') { if (anyEdit()) eventForm(null, r.d, true); } else { const e = S.events.find(x => x.id === id); if (e && canEdit(e.cal)) eventForm(e); } }
+  else if (kind === 'evnote') { if (S.events.some(e => e.id === id)) showEvent(id, r.d); }
+  else if (id === 'new') { if (anyEdit()) noteForm(); }
+  else { const n = S.notes.find(x => x.id === id); if (n && canEdit(n.cal)) noteForm(n); }
+}
+
 /* ---------- Fotos ---------- */
 const urlCache = new Map();
 async function photoUrls(paths) {
@@ -446,8 +536,8 @@ function titleTemplates(cs) {
   }
   return [...best.values()].sort((a, b) => b.start.localeCompare(a.start)).slice(0, 300);
 }
-function eventForm(e, date) {
-  const edit = !!e;
+function eventForm(e, date, resumed) {
+  const edit = !!e, key = 'event:' + (e?.id || 'new'), base = edit ? JSON.stringify(evToRow(e)) : date || today();
   const cs = myCals().filter(c => canEdit(c.id));
   if (!cs.length) { toast('Du hast in keinem Kalender Schreibrechte.'); return; }
   e = e || {cal: (active !== 'all' && canEdit(active)) ? active : cs[0].id, title: '', start: date || today(), end: '', startT: '', endT: '', allDay: false, loc: '', addr: '', desc: '', color: '', people: [S.me], rec: 'none', until: '', remind: '', photos: [], docs: []};
@@ -502,9 +592,9 @@ function eventForm(e, date) {
   // Datumsauswahl: Ende und „Bis“ nie vor dem Beginn
   const mins = () => { const v = $('#f-start').value; $('#f-end').min = v; $('#f-until').min = v; }; mins(); days(); sums();
   $('#f-start').addEventListener('change', mins);
+  let applied = '';
   if (!edit) {
     // Gleicher Name wie ein früherer Termin → Uhrzeit, Ort, Personen usw. übernehmen (Datum bleibt)
-    let applied = '';
     const fill = () => {
       const t = $('#f-title').value.trim().toLowerCase(); if (!t || t === applied) return;
       const src = titleTemplates(cs).find(x => x.title.toLowerCase() === t); if (!src) return;
@@ -552,8 +642,33 @@ function eventForm(e, date) {
       if (pendingDocs.length >= 30) { toast('Höchstens 30 Dokumente pro Termin.'); break; }
       pendingDocs.push({name: f.name.slice(-120), size: f.size, type, file: f});
     }
-    ev.target.value = ''; drawDocs(); }; inp.click(); };
-  $('#addPh').onclick = () => { $('#photoFile').onchange = async ev => { for (const f of ev.target.files) { try { const blob = await shrink(f); pendingPhotos.push({blob, url: URL.createObjectURL(blob)}); } catch (x) { toast(x.message); } } ev.target.value = ''; drawPh(); }; $('#photoFile').click(); };
+    ev.target.value = ''; drawDocs(); save(); }; inp.click(); };
+  $('#addPh').onclick = () => { $('#photoFile').onchange = async ev => { for (const f of ev.target.files) { try { const blob = await shrink(f); pendingPhotos.push({blob, url: URL.createObjectURL(blob)}); } catch (x) { toast(x.message); } } ev.target.value = ''; drawPh(); save(); }; $('#photoFile').click(); };
+  // Entwurf: alle Angaben außer neu gewählten Fotos und Dokumenten (die passen nicht in den Gerätespeicher)
+  const F = ['f-title', 'f-start', 'f-st', 'f-et', 'f-loc', 'f-addr', 'f-rem', 'f-rec', 'f-until', 'f-end', 'f-desc', 'f-cal'];
+  const vals = () => ({f: F.map(id => $('#' + id).value), all: $('#f-all').checked, pp: [...dlg.querySelectorAll('[name=pp]:checked')].map(i => i.value), col: dlg.querySelector('[name=col]:checked')?.value || ''});
+  const orig = JSON.stringify(vals()), d = Draft.get(key);
+  let from = base;
+  const save = () => {
+    if (!$('#ef')) return;
+    const v = vals(), files = pendingPhotos.some(p => !p.path) || pendingDocs.some(x => x.file);
+    if (JSON.stringify(v) === orig && !files) Draft.del(key); else Draft.set(key, {...v, files}, from);
+  };
+  if (d) {
+    const v = d.v; if (edit) from = d.base;
+    const keepDate = edit || resumed || d.base === base; // für einen anderen Tag geöffnet: der angetippte Tag gilt
+    if (!lockCal && cs.some(c => c.id === v.f[11]) && v.f[11] !== $('#f-cal').value) { $('#f-cal').value = v.f[11]; $('#f-cal').onchange(); }
+    F.forEach((id, i) => { if (id !== 'f-cal' && (keepDate || !['f-start', 'f-end', 'f-until'].includes(id))) $('#' + id).value = v.f[i]; });
+    $('#f-all').checked = v.all; tm();
+    dlg.querySelectorAll('[name=pp]').forEach(i => { i.checked = v.pp.includes(i.value); });
+    dlg.querySelectorAll('[name=col]').forEach(i => { i.checked = i.value === v.col; });
+    applied = v.f[0].trim().toLowerCase();
+    mins(); days(); sums();
+    draftNote(edit && d.base !== base && 'Der Termin', v.files && 'Neu gewählte Fotos und Dokumente bitte noch einmal hinzufügen.');
+  }
+  $('#ef').addEventListener('input', save); $('#ef').addEventListener('change', save);
+  dlg.querySelectorAll('[data-dq]').forEach(b => b.addEventListener('click', save));
+  dlg.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => Draft.del(key)));
   $('#saveEv').onclick = async () => {
     const t = $('#f-title').value.trim(); if (!t) { $('#f-title').focus(); toast('Bitte einen Titel eingeben.'); return; }
     const st = $('#f-start').value; if (!st) { toast('Bitte ein Datum wählen.'); return; }
@@ -582,6 +697,7 @@ function eventForm(e, date) {
     const ok = edit ? await run(sb.from('events').update(evToRow(data)).eq('id', id), 'Termin gespeichert')
                     : await run(sb.from('events').insert({id, ...evToRow(data)}), 'Termin angelegt');
     if (!ok) { btn.disabled = false; btn.textContent = 'Termin speichern'; return; }
+    Draft.del(key);
     if (removed.length) sb.storage.from('photos').remove(removed);
     if (removedDocs.length) sb.storage.from('docs').remove(removedDocs);
     act(cid, `hat „${t}“ ${edit ? 'geändert' : 'eingetragen'}`, id, st);
@@ -634,7 +750,8 @@ function showEvent(id, date, keep) {
   $('#join') && ($('#join').onclick = () => upd({people: [...e.people, S.me]}, `ist bei „${e.title}“ dabei`));
   $('#leave') && ($('#leave').onclick = () => upd({people: e.people.filter(p => p !== S.me)}, `hat für „${e.title}“ abgesagt`));
   dlg.querySelectorAll('[data-dc]').forEach(b => b.onclick = () => run(sb.from('comments').delete().eq('id', b.dataset.dc)));
-  $('#nn-s') && ($('#nn-s').onclick = async () => { const t = $('#nn-t').value.trim() || 'Notiz', x = $('#nn-x').value.trim(); if (await run(sb.from('notes').insert({calendar_id: e.cal, event_id: e.id, title: t, body: x}), 'Notiz angehängt')) act(e.cal, `hat eine Notiz an „${e.title}“ gehängt`, e.id, date); });
+  if ($('#nn-x') && bindDraft('evnote:' + e.id, ['nn-t', 'nn-x'])) $('#nn-x').closest('details').open = true;
+  $('#nn-s') && ($('#nn-s').onclick = async () => { const t = $('#nn-t').value.trim() || 'Notiz', x = $('#nn-x').value.trim(); if (await run(sb.from('notes').insert({calendar_id: e.cal, event_id: e.id, title: t, body: x}), 'Notiz angehängt')) { Draft.del('evnote:' + e.id); act(e.cal, `hat eine Notiz an „${e.title}“ gehängt`, e.id, date); } });
   $('#nn-l') && ($('#nn-l').onclick = () => run(sb.from('notes').update({event_id: e.id}).eq('id', $('#nn-e').value), 'Notiz verknüpft'));
   dlg.querySelectorAll('[data-unlink]').forEach(b => b.onclick = () => run(sb.from('notes').update({event_id: null}).eq('id', b.dataset.unlink)));
   $('#edt') && ($('#edt').onclick = () => { openEv = null; eventForm(e); });
@@ -747,27 +864,48 @@ function parseIcs(txt, cid) {
 }
 
 /* ---------- Listen ---------- */
+/* Abgehaktes steht unten unter „Erledigt“. Zugeklappte Bereiche merkt sich das Gerät. */
+const doneShut = () => LS.get('doneShut', []);
+/* Gerade gesetzte Haken: eine Antwort, die vor dem Speichern abgefragt wurde, soll den Eintrag nicht zurückspringen lassen. */
+const ticks = new Map();
 function renderLists() {
   const ls = S.lists.filter(l => shown(l.cal));
   return `<div class="bar"><h2>Listen</h2>${anyEdit() ? `<button class="pri" id="newList">+ Neue Liste</button>` : ''}</div>
-  <div class="grid2">${ls.map(l => { const ed = canEdit(l.cal), open = l.items.filter(i => !i.done).length; return `<div class="card"><h3><span class="dot" style="background:${esc(cal(l.cal).color)}"></span><span style="flex:1">${esc(l.name)}</span><span class="tag">${open} offen</span></h3>
-   ${l.items.map(i => `<div class="li ${i.done ? 'done' : ''}"><input type="checkbox" id="i-${esc(i.id)}" data-l="${esc(l.id)}" data-i="${esc(i.id)}" ${i.done ? 'checked' : ''} ${ed ? '' : 'disabled'}><span><label for="i-${esc(i.id)}" style="display:inline;margin:0;font-weight:500;font-size:16px">${esc(i.text)}</label></span>${ed ? `<button class="x" data-di="${esc(i.id)}" data-l="${esc(l.id)}" aria-label="Eintrag löschen">✕</button>` : ''}</div>`).join('') || '<p class="empty">Noch leer.</p>'}
-   ${ed ? `<form class="row" data-add="${esc(l.id)}"><input maxlength="300" placeholder="Neuer Eintrag" aria-label="Neuer Eintrag in ${esc(l.name)}"><button class="pri">+</button></form>
-   <div class="row"><button class="sec" data-clear="${esc(l.id)}">Erledigte entfernen</button><button class="sec" data-cl="${esc(l.id)}">Kopieren</button>${isAdmin(l.cal) ? `<button class="dan" data-dl="${esc(l.id)}">Liste löschen</button>` : ''}</div>` : ''}</div>`; }).join('') || '<p class="empty">Noch keine Listen.</p>'}</div>`;
+  <div class="grid2">${ls.map(l => { const ed = canEdit(l.cal), todo = l.items.filter(i => !i.done), done = l.items.filter(i => i.done);
+   const row = i => `<div class="li ${i.done ? 'done' : ''}"><input type="checkbox" id="i-${esc(i.id)}" data-l="${esc(l.id)}" data-i="${esc(i.id)}" ${i.done ? 'checked' : ''} ${ed ? '' : 'disabled'}><span><label for="i-${esc(i.id)}" style="display:inline;margin:0;font-weight:500;font-size:16px">${esc(i.text)}</label></span>${ed ? `<button class="x" data-di="${esc(i.id)}" data-l="${esc(l.id)}" aria-label="Eintrag löschen">✕</button>` : ''}</div>`;
+   return `<div class="card"><h3><span class="dot" style="background:${esc(cal(l.cal).color)}"></span><span style="flex:1">${esc(l.name)}</span><span class="tag">${todo.length} offen</span></h3>
+   ${todo.map(row).join('') || `<p class="empty">${done.length ? 'Alles erledigt.' : 'Noch leer.'}</p>`}
+   ${ed ? `<form class="row" data-add="${esc(l.id)}"><input maxlength="300" placeholder="Neuer Eintrag" aria-label="Neuer Eintrag in ${esc(l.name)}"><button class="pri">+</button></form>` : ''}
+   ${done.length ? `<details class="donel" data-done="${esc(l.id)}" ${doneShut().includes(l.id) ? '' : 'open'}><summary>Erledigt (${done.length})</summary>${done.map(row).join('')}</details>` : ''}
+   ${ed ? `<div class="row"><button class="sec" data-clear="${esc(l.id)}">Erledigte entfernen</button><button class="sec" data-cl="${esc(l.id)}">Kopieren</button>${isAdmin(l.cal) ? `<button class="dan" data-dl="${esc(l.id)}">Liste löschen</button>` : ''}</div>` : ''}</div>`; }).join('') || '<p class="empty">Noch keine Listen.</p>'}</div>`;
 }
 function bindLists() {
   const v = $('#view'), L = id => S.lists.find(x => x.id === id);
-  v.querySelectorAll('input[data-i]').forEach(c => c.onchange = async () => { const l = L(c.dataset.l), i = l.items.find(x => x.id === c.dataset.i); i.done = c.checked; c.closest('.li').classList.toggle('done', c.checked); if (await run(sb.from('list_items').update({done: c.checked}).eq('id', i.id)) && c.checked) act(l.cal, `hat „${i.text}“ abgehakt`); });
+  v.querySelectorAll('[data-add]').forEach(f => { const d = Draft.get('item:' + f.dataset.add); if (d) f.querySelector('input').value = d.v; });
+  v.querySelectorAll('input[data-i]').forEach(c => c.onchange = async () => {
+    const l = L(c.dataset.l), i = l.items.find(x => x.id === c.dataset.i), on = c.checked;
+    i.done = on; ticks.set(i.id, on); render(); document.getElementById('i-' + i.id)?.focus({preventScroll: true});
+    if (await run(sb.from('list_items').update({done: on}).eq('id', i.id))) {
+      if (on) act(l.cal, `hat „${i.text}“ abgehakt`);
+      setTimeout(() => { if (ticks.get(i.id) === on) ticks.delete(i.id); }, 2000);
+    } else {
+      ticks.delete(i.id);
+      const cur = L(l.id)?.items.find(x => x.id === i.id); if (cur) { cur.done = !on; render(); }
+    }
+  });
+  v.querySelectorAll('[data-done]').forEach(d => d.ontoggle = () => { const r = doneShut().filter(x => x !== d.dataset.done); LS.set('doneShut', d.open ? r : [...r, d.dataset.done]); });
   v.querySelectorAll('[data-di]').forEach(b => b.onclick = async () => { const l = L(b.dataset.l), i = l.items.find(x => x.id === b.dataset.di); l.items = l.items.filter(x => x !== i); render(); if (await run(sb.from('list_items').delete().eq('id', i.id))) toast('Eintrag gelöscht', () => run(sb.from('list_items').insert({id: i.id, list_id: l.id, text: i.text, done: i.done}))); });
   v.querySelectorAll('[data-add]').forEach(f => f.onsubmit = async ev => { ev.preventDefault(); const inp = f.querySelector('input'), t = inp.value.trim(); if (!t) return; const l = L(f.dataset.add); inp.value = ''; l.items.push({id: uuid(), text: t, done: false}); render(); setTimeout(() => $(`[data-add="${l.id}"] input`)?.focus(), 0); if (await run(sb.from('list_items').insert({list_id: l.id, text: t}))) act(l.cal, `hat „${t}“ zu „${l.name}“ hinzugefügt`); });
   v.querySelectorAll('[data-clear]').forEach(b => b.onclick = async () => { const l = L(b.dataset.clear), done = l.items.filter(i => i.done); if (!done.length) return; l.items = l.items.filter(i => !i.done); render(); if (await run(sb.from('list_items').delete().in('id', done.map(i => i.id)))) toast('Erledigte entfernt', () => run(sb.from('list_items').insert(done.map(i => ({id: i.id, list_id: l.id, text: i.text, done: true}))))); });
   v.querySelectorAll('[data-dl]').forEach(b => b.onclick = () => { const l = L(b.dataset.dl); confirmDlg('Liste löschen?', `„${l.name}“ wird mit allen Einträgen für alle gelöscht.`, 'Löschen', async () => { if (await run(sb.from('lists').delete().eq('id', l.id), 'Liste gelöscht')) act(l.cal, `hat die Liste „${l.name}“ gelöscht`); }); });
   v.querySelectorAll('[data-cl]').forEach(b => b.onclick = () => copyList(L(b.dataset.cl)));
-  $('#newList') && ($('#newList').onclick = () => {
-    const cs = myCals().filter(c => canEdit(c.id));
-    openDlg('Neue Liste', `<label for="nl-n">Name</label><input id="nl-n" maxlength="80" placeholder="z. B. Einkaufsliste, To-dos Umzug"><label for="nl-c">Kalender</label><select id="nl-c">${cs.map(c => `<option value="${esc(c.id)}" ${c.id === active ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>`, `<button class="sec" data-close>Abbrechen</button><button class="pri" id="nl-s">Anlegen</button>`);
-    $('#nl-s').onclick = async () => { const n = $('#nl-n').value.trim(); if (!n) return; const cid = $('#nl-c').value; if (await run(sb.from('lists').insert({calendar_id: cid, name: n}), 'Liste angelegt')) { act(cid, `hat die Liste „${n}“ angelegt`); dlg.close(); } };
-  });
+  $('#newList') && ($('#newList').onclick = listForm);
+}
+function listForm() {
+  const cs = myCals().filter(c => canEdit(c.id));
+  openDlg('Neue Liste', `<label for="nl-n">Name</label><input id="nl-n" maxlength="80" placeholder="z. B. Einkaufsliste, To-dos Umzug"><label for="nl-c">Kalender</label><select id="nl-c">${cs.map(c => `<option value="${esc(c.id)}" ${c.id === active ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>`, `<button class="sec" data-close>Abbrechen</button><button class="pri" id="nl-s">Anlegen</button>`);
+  $('#nl-s').onclick = async () => { const n = $('#nl-n').value.trim(); if (!n) return; const cid = $('#nl-c').value; if (await run(sb.from('lists').insert({calendar_id: cid, name: n}), 'Liste angelegt')) { Draft.del('list:new'); act(cid, `hat die Liste „${n}“ angelegt`); dlg.close(); } };
+  formDraft('list:new', ['nl-n', 'nl-c']);
 }
 
 function calSelect(id, sel) { return `<select id="${id}">${myCals().filter(c => canEdit(c.id)).map(c => `<option value="${esc(c.id)}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>`; }
@@ -821,9 +959,11 @@ function noteForm(n) {
   <label for="no-c">Kalender</label><select id="no-c">${cs.map(c => `<option value="${esc(c.id)}" ${c.id === n.cal ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
   <label for="no-e">An Termin anhängen</label><select id="no-e">${evOpts(n.cal)}</select>`, `<button class="sec" data-close>Abbrechen</button><button class="pri" id="no-s">Speichern</button>`);
   $('#no-c').onchange = () => { n.eventId = ''; $('#no-e').innerHTML = evOpts($('#no-c').value); };
+  const key = 'note:' + (n.id || 'new');
+  formDraft(key, ['no-t', 'no-x', 'no-c', 'no-e'], n.ts);
   $('#no-s').onclick = async () => {
     const t = $('#no-t').value.trim() || 'Notiz', row = {title: t, body: $('#no-x').value, calendar_id: $('#no-c').value, event_id: $('#no-e').value || null};
-    if (await run(n.id ? sb.from('notes').update(row).eq('id', n.id) : sb.from('notes').insert(row), 'Notiz gespeichert')) { act(row.calendar_id, `hat die Notiz „${t}“ ${n.id ? 'geändert' : 'angelegt'}`); dlg.close(); }
+    if (await run(n.id ? sb.from('notes').update(row).eq('id', n.id) : sb.from('notes').insert(row), 'Notiz gespeichert')) { Draft.del(key); act(row.calendar_id, `hat die Notiz „${t}“ ${n.id ? 'geändert' : 'angelegt'}`); dlg.close(); }
   };
 }
 function bindNotes() {
@@ -1072,7 +1212,7 @@ function profileDialog() {
   $('#pf-s').onclick = async () => { const n = $('#pf-n').value.trim(); if (!n) { toast('Bitte einen Namen eingeben.'); return; } if (await run(sb.from('profiles').update({name: n, color: dlg.querySelector('[name=pc]:checked')?.value || me.color}).eq('id', S.me), 'Profil gespeichert')) { LS.set('named:' + S.me, 1); dlg.close(); } };
   $('#pf-out').onclick = logout;
 }
-async function logout() { if (dlg.open) dlg.close(); LS.del('cache:' + S.me); if (pushOK()) await pushOff(true); await sb.auth.signOut(); location.hash = ''; location.reload(); }
+async function logout() { if (dlg.open) dlg.close(); LS.del('cache:' + S.me); Draft.clear(); if (pushOK()) await pushOff(true); await sb.auth.signOut(); location.hash = ''; location.reload(); }
 function bindGroups() {
   const v = $('#view');
   v.querySelectorAll('[data-newcal]').forEach(b => b.onclick = () => calDialog());
@@ -1112,9 +1252,7 @@ function renderView() {
 $('#view').addEventListener('change', ev => { if (ev.target.id === 'calPick') { active = ev.target.value; LS.set('active', active); render(); } });
 function render() {
   const keep = document.activeElement?.closest?.('#view [data-add] input') ? document.activeElement.closest('[data-add]').dataset.add : null;
-  const typed = [...document.querySelectorAll('#view [data-add] input')].filter(i => i.value).map(i => [i.closest('[data-add]').dataset.add, i.value]); // halb Getipptes behalten
   renderTop(); renderView();
-  for (const [id, t] of typed) { const i = $(`[data-add="${id}"] input`); if (i) i.value = t; }
   if (keep) $(`[data-add="${keep}"] input`)?.focus();
 }
 $('#view').addEventListener('click', ev => {
@@ -1124,13 +1262,13 @@ $('#view').addEventListener('click', ev => {
   const nb = t.closest('[data-new]'); if (nb) { eventForm(null, nb.dataset.new); return; }
   const mb = t.closest('[data-mode]'); if (mb) { U.mode = mb.dataset.mode; if (U.mode !== 'month') U.cur = U.sel; renderView(); return; }
   const nv = t.closest('[data-nav]'); if (nv) { const n = +nv.dataset.nav; if (!n) { U.cur = U.sel = today(); renderView(); } else shift(n); return; }
-  const day = t.closest('[data-day]'); if (day) { U.sel = day.dataset.day; if (day.classList.contains('out')) U.cur = U.sel; renderView(); }
+  const day = t.closest('[data-day]'); if (day) { U.sel = day.dataset.day; if (day.classList.contains('out')) U.cur = U.sel; renderView(); peekDay(); }
 });
 $('#view').addEventListener('dblclick', ev => { const day = ev.target.closest('[data-day]'); if (day && anyEdit()) eventForm(null, day.dataset.day); });
 $('#view').addEventListener('keydown', ev => { const day = ev.target.closest('[data-day]'); if (day && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); U.sel = day.dataset.day; renderView(); $(`[data-day="${U.sel}"]`)?.focus(); } });
 dlg.addEventListener('click', ev => { if (ev.target === dlg) { dlg.close(); return; } const b = ev.target.closest('.chip[data-ev]'); if (b) showEvent(b.dataset.ev, b.dataset.d); });
 document.addEventListener('keydown', ev => { if (dlg.open || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return; if (U.tab === 'kalender' && !U.q) { if (ev.key === 'ArrowLeft') shift(-1); if (ev.key === 'ArrowRight') shift(1); } });
-function route() { const h = location.hash.slice(1); if (h.includes('access_token') || h.includes('error')) return; const old = U.tab; U.tab = isTab(h) ? h : 'kalender'; if (started) { if (U.tab !== old && !U.jump) scrollTo(0, 0); render(); } }
+function route() { const h = location.hash.slice(1); if (h.includes('access_token') || h.includes('error')) return; const old = U.tab; U.tab = isTab(h) ? h : 'kalender'; if (started) { if (old === 'listen' && U.tab !== old) Draft.left(); if (U.tab !== old && !U.jump) scrollTo(0, 0); render(); } }
 window.addEventListener('hashchange', route);
 
 /* ---------- Erinnerungen ---------- */
@@ -1199,7 +1337,8 @@ async function start(session) {
   const cached = LS.get('cache:' + S.me, null);
   if (cached && cached.me === S.me) { S = Object.assign(cached, {email: session.user.email}); loaded = true; }
   $('#boot').hidden = true; $('#auth').hidden = true; $('#app').hidden = false; $('#tabbar').hidden = false;
-  route(); render();
+  const res = LS.get('openEv', null) ? null : LS.get('resume:' + S.me, null), early = loaded && !/^(note|event):(?!new)/.test(res?.k); // Bearbeitetes erst mit frischem Stand öffnen
+  route(); render(); if (early) resumeDraft(res);
   try { await load(); S.email = session.user.email; setSync(true); } catch (e) { console.error(e); setSync(false); toast(errMsg(e)); }
   const tok = LS.get('invite', null);
   if (tok) {
@@ -1208,7 +1347,7 @@ async function start(session) {
     if (error) toast(errMsg(error));
     else { try { await load(); } catch (e) {} active = cid; LS.set('active', cid); toast(`Willkommen im Kalender „${cal(cid)?.name || ''}“!`); }
   }
-  render();
+  render(); if (!early) resumeDraft(res);
   const me = user(S.me);
   if (!LS.get('named:' + S.me, 0) && (!me.name || me.name === (S.email || '').split('@')[0].slice(0, 40))) {
     openDlg('Schön, dass du da bist!', `<p>Wie sollen dich die anderen in Primetime sehen?</p><label for="pf-n">Dein Name</label><input id="pf-n" maxlength="40" value="" placeholder="z. B. Mama, Andi, Lena"><label>Deine Farbe</label><div class="sw">${COLORS.map((c, i) => `<input type="radio" name="pc" id="pc-${i}" value="${c}" ${me.color === c ? 'checked' : ''}><label for="pc-${i}" style="background:${c}"></label>`).join('')}</div>`, `<button class="pri" id="pf-s">Los geht's</button>`);

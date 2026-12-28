@@ -24,10 +24,16 @@ Verbindung mit Claude als MCP-Connector (Termine, Listen und Notizen per Chat).
 - **Einfach:** kein Build-Schritt, reines HTML/CSS/JavaScript.
 
 ## Bedienung auf dem Handy (unter 900 px)
-Der Kalender ist die Startseite, die Termine des gewählten Tages stehen direkt unter dem Monat. Den Monat
+Der Kalender ist die Startseite, die Termine des gewählten Tages stehen direkt unter dem Monat. Im Monat stehen
+die Terminnamen direkt in den Tagen (mehrtägige als durchgehender Balken, höchstens vier Zeilen, sonst drei und „+2“). Den Monat
 wechselt man durch Wischen nach links oder rechts (oder mit den Pfeilen). Das Menü hat
 drei Punkte: Kalender, Listen, Mehr. „Neues“ öffnet die Glocke (Zahl = ungelesen, pro Gerät gemerkt). Ein
 Termin öffnet sich als ganze Seite. Am PC bleibt die Seitenleiste mit allen Bereichen.
+In Listen rutscht Abgehaktes nach unten in den Bereich „Erledigt“ (auf- und zuklappbar, pro Gerät gemerkt).
+
+**Entwürfe:** Angefangene Termine (ohne neu gewählte Fotos/Dokumente), Notizen, neue Listen und Listeneinträge werden beim Tippen auf dem Gerät gesichert
+(`Draft` in `app.js`, localStorage) und nach App-Wechsel oder Neustart wieder eingesetzt. „Abbrechen“, Speichern
+und Abmelden löschen sie, sonst verfallen sie nach 30 Tagen.
 
 ## Technik
 | Teil | Lösung |
