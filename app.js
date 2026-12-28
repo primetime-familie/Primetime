@@ -253,17 +253,55 @@ function glance() {
 function welcome() {
   return `<div class="welcome"><h2>Willkommen bei Primetime</h2><p>Lege deinen ersten gemeinsamen Kalender an, zum Beispiel „Familie“. Danach kannst du andere per Link einladen.</p><button class="pri" data-newcal style="min-height:50px;padding:0 22px">Ersten Kalender anlegen</button><p class="hint" style="margin-top:14px">Hat dich jemand eingeladen? Öffne einfach den Einladungslink, den du bekommen hast.</p></div>`;
 }
+/* Schwarze oder weiße Schrift, je nachdem, was auf der Terminfarbe besser lesbar ist */
+function inkOn(color) {
+  const h = String(color).replace('#', ''), x = h.length === 3 ? h.replace(/./g, '$&$&') : h;
+  if (!/^[\da-f]{6}$/i.test(x)) return '#fff';
+  const [r, g, b] = [0, 2, 4].map(i => { const v = parseInt(x.slice(i, i + 2), 16) / 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; });
+  return .2126 * r + .7152 * g + .0722 * b > .3 ? '#1c2826' : '#fff';
+}
+/* Verteilt die Termine einer Woche auf Zeilen, damit mehrtägige Termine als durchgehender Balken erscheinen.
+   Ergebnis: lanes[Zeile][Wochentag] = {o | h, from, to}; Reihenfolge: mehrtägig, Feiertag, übrige Termine. */
+function weekLanes(list, days) {
+  const at = d => days.indexOf(d), last = days[6];
+  const segs = list.filter(o => o.date <= last && o.end >= days[0]).map(o => ({o, from: Math.max(0, at(o.date)), to: o.end > last ? 6 : at(o.end)}));
+  const hols = days.flatMap((d, i) => hol(d) ? [{h: hol(d), from: i, to: i}] : []);
+  const multi = g => g.o.date !== g.o.end, lanes = [];
+  for (const g of [...segs.filter(multi), ...hols, ...segs.filter(g => !multi(g))]) {
+    let l = lanes.find(x => !x.slice(g.from, g.to + 1).some(Boolean));
+    if (!l) lanes.push(l = Array(7).fill(null));
+    l.fill(g, g.from, g.to + 1);
+  }
+  return lanes;
+}
+function monthEntry(g, i, days) {
+  if (!g || g.from !== i) return '<span class="ev gap"></span>'; // leer oder vom Balken links daneben überdeckt
+  if (g.h) return `<span class="ev hol">${esc(g.h)}</span>`;
+  const {e, date, end} = g.o, c = evColor(e), full = e.allDay || !e.startT || date !== end;
+  const cls = (full ? ' full' : '') + (date < days[0] ? ' cutl' : '') + (end > days[6] ? ' cutr' : '');
+  return `<span class="ev${cls}" style="--c:${esc(c)};--on:${inkOn(c)};--n:${g.to - g.from + 1}">${full ? '' : `<span class="et">${esc(e.startT)} </span>`}${esc(e.title)}</span>`;
+}
 /* Ein Monatsblatt: Wochentage und 42 Tage */
 function monthGrid(c) {
   const first = new Date(c.getFullYear(), c.getMonth(), 1), start = weekStart(ymd(first)), end = addDays(start, 41);
   const list = occ(ymd(start), ymd(end));
   let cells = '';
-  for (let i = 0; i < 42; i++) {
-    const d = addDays(start, i), s = ymd(d), evs = onDay(list, s), h = hol(s);
-    const wk = addDays(d, -(i % 7)), spare = i > 6 && wk.getMonth() !== c.getMonth(); // ganze Woche im Folgemonat
-    cells += `<div class="cell ${spare ? 'spare' : ''} ${d.getMonth() !== c.getMonth() ? 'out' : ''} ${i % 7 > 4 ? 'we' : ''} ${s === today() ? 'tod' : ''} ${s === U.sel ? 'sel' : ''}" role="button" tabindex="0" data-day="${s}" aria-label="${esc(fDL.format(d))}, ${evs.length} Termine"><span class="num">${d.getDate()}</span>${h ? `<span class="hol">${esc(h)}</span>` : ''}<div class="evs">${evs.slice(0, 3).map(o => `<span class="ev" style="--c:${esc(evColor(o.e))}">${o.e.allDay || !o.e.startT ? '' : esc(o.e.startT) + ' '}${esc(o.e.title)}</span>`).join('')}${evs.length > 3 ? `<span class="more">+${evs.length - 3}</span>` : ''}</div></div>`;
+  for (let w = 0; w < 6; w++) {
+    const dates = Array.from({length: 7}, (_, i) => addDays(start, w * 7 + i)), days = dates.map(ymd);
+    const spare = w > 0 && dates[0].getMonth() !== c.getMonth(); // ganze Woche im Folgemonat
+    const lanes = weekLanes(list, days), show = lanes.length > 4 ? 3 : lanes.length; // sonst drei Zeilen und „+2“
+    dates.forEach((d, i) => {
+      const s = days[i], n = onDay(list, s).length, h = hol(s), more = lanes.slice(show).filter(l => l[i]).length;
+      cells += `<div class="cell ${spare ? 'spare' : ''} ${d.getMonth() !== c.getMonth() ? 'out' : ''} ${i > 4 ? 'we' : ''} ${s === today() ? 'tod' : ''} ${s === U.sel ? 'sel' : ''}" role="button" tabindex="0" data-day="${s}" aria-label="${esc(fDL.format(d))}${h ? ', ' + esc(h) : ''}, ${n} ${n === 1 ? 'Termin' : 'Termine'}"><span class="num">${d.getDate()}</span>${lanes.slice(0, show).map(l => monthEntry(l[i], i, days)).join('')}${more ? `<span class="more">+${more}</span>` : ''}</div>`;
+    });
   }
   return `<div class="month">${WD.map(w => `<div class="wd">${w}</div>`).join('')}${cells}</div>`;
+}
+/* Handy: Nach dem Antippen eines Tages dessen Termine ins Bild holen, falls sie unter dem Monat verdeckt sind */
+let peekT;
+function peekDay() {
+  clearTimeout(peekT); if (!matchMedia('(max-width:899px)').matches) return;
+  peekT = setTimeout(() => { if (!swipe) $('.agenda')?.scrollIntoView({block: 'nearest', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth'}); }, 320); // erst nach einem möglichen Doppeltippen
 }
 function renderCal() {
   if (!myCals().length) return loaded ? welcome() : '<div class="spin">Termine werden geladen …</div>';
@@ -1146,7 +1184,7 @@ $('#view').addEventListener('click', ev => {
   const nb = t.closest('[data-new]'); if (nb) { eventForm(null, nb.dataset.new); return; }
   const mb = t.closest('[data-mode]'); if (mb) { U.mode = mb.dataset.mode; if (U.mode !== 'month') U.cur = U.sel; renderView(); return; }
   const nv = t.closest('[data-nav]'); if (nv) { const n = +nv.dataset.nav; if (!n) { U.cur = U.sel = today(); renderView(); } else shift(n); return; }
-  const day = t.closest('[data-day]'); if (day) { U.sel = day.dataset.day; if (day.classList.contains('out')) U.cur = U.sel; renderView(); }
+  const day = t.closest('[data-day]'); if (day) { U.sel = day.dataset.day; if (day.classList.contains('out')) U.cur = U.sel; renderView(); peekDay(); }
 });
 $('#view').addEventListener('dblclick', ev => { const day = ev.target.closest('[data-day]'); if (day && anyEdit()) eventForm(null, day.dataset.day); });
 $('#view').addEventListener('keydown', ev => { const day = ev.target.closest('[data-day]'); if (day && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); U.sel = day.dataset.day; renderView(); $(`[data-day="${U.sel}"]`)?.focus(); } });
