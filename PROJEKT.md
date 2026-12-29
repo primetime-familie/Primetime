@@ -31,6 +31,10 @@ drei Punkte: Kalender, Listen, Mehr. „Neues“ öffnet die Glocke (Zahl = unge
 Termin öffnet sich als ganze Seite. Am PC bleibt die Seitenleiste mit allen Bereichen.
 In Listen rutscht Abgehaktes nach unten in den Bereich „Erledigt“ (auf- und zuklappbar, pro Gerät gemerkt).
 
+**Rechte:** Admins und Mitglieder dürfen jede Liste in ihrem Kalender löschen. Wer den Kalender angelegt hat und dort
+Admin ist, kann von niemandem entfernt oder herabgestuft werden, und nur diese Person kann den Kalender löschen
+(`calendar_owner()` in der Datenbank, `owner()` in `app.js`). Verlässt sie den Kalender, dürfen das wieder alle Admins.
+
 **Entwürfe:** Angefangene Termine (ohne neu gewählte Fotos/Dokumente), Notizen, neue Listen und Listeneinträge werden beim Tippen auf dem Gerät gesichert
 (`Draft` in `app.js`, localStorage) und nach App-Wechsel oder Neustart wieder eingesetzt. „Abbrechen“, Speichern
 und Abmelden löschen sie, sonst verfallen sie nach 30 Tagen.

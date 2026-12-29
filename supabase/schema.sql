@@ -148,6 +148,14 @@ create or replace function public.is_admin(cal uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
   select exists (select 1 from public.members where calendar_id = cal and user_id = auth.uid() and role = 'admin')
 $$;
+-- Wer den Kalender angelegt hat und dort noch Admin ist, ist besonders geschützt.
+-- Ist diese Person nicht mehr dabei, gibt es keinen Schutz (null), damit der Kalender verwaltbar bleibt.
+create or replace function public.calendar_owner(cal uuid) returns uuid
+language sql stable security definer set search_path = '' as $$
+  select c.created_by from public.calendars c
+  join public.members m on m.calendar_id = c.id and m.user_id = c.created_by and m.role = 'admin'
+  where c.id = cal
+$$;
 create or replace function public.shares_calendar(other uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
   select other = auth.uid() or exists (
@@ -228,10 +236,13 @@ begin
   return inv.calendar_id;
 end $$;
 
--- Mitglied verlassen lassen, aber nie den letzten Admin entfernen
+-- Mitglied verlassen lassen, aber nie den letzten Admin entfernen; den Ersteller darf niemand anders ändern oder entfernen
 create or replace function public.protect_last_admin() returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin
+  if auth.uid() is not null and old.user_id <> auth.uid() and old.user_id = public.calendar_owner(old.calendar_id) then
+    raise exception 'Wer den Kalender angelegt hat, kann nicht entfernt oder herabgestuft werden';
+  end if;
   if old.role = 'admin' and (tg_op = 'DELETE' or new.role <> 'admin')
      and exists (select 1 from public.calendars where id = old.calendar_id)
      and not exists (select 1 from public.members where calendar_id = old.calendar_id and role = 'admin' and user_id <> old.user_id) then
@@ -242,6 +253,17 @@ end $$;
 drop trigger if exists members_last_admin on public.members;
 create trigger members_last_admin before update or delete on public.members
   for each row execute function public.protect_last_admin();
+
+-- Wer einen Kalender angelegt hat, lässt sich in der App nicht nachträglich ändern
+create or replace function public.keep_creator() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if auth.uid() is not null then new.created_by = old.created_by; end if;
+  return new;
+end $$;
+drop trigger if exists calendars_keep_creator on public.calendars;
+create trigger calendars_keep_creator before update on public.calendars
+  for each row execute function public.keep_creator();
 
 -- ---------- Zugriffsregeln (Row Level Security) ----------
 alter table public.profiles     enable row level security;
@@ -268,7 +290,8 @@ create policy c_sel on public.calendars for select to authenticated using (publi
 drop policy if exists c_upd on public.calendars;
 create policy c_upd on public.calendars for update to authenticated using (public.is_admin(id)) with check (public.is_admin(id));
 drop policy if exists c_del on public.calendars;
-create policy c_del on public.calendars for delete to authenticated using (public.is_admin(id));
+create policy c_del on public.calendars for delete to authenticated
+  using (public.is_admin(id) and coalesce(public.calendar_owner(id), auth.uid()) = auth.uid());
 
 drop policy if exists m_sel on public.members;
 create policy m_sel on public.members for select to authenticated using (public.is_member(calendar_id));
@@ -315,7 +338,7 @@ create policy l_ins on public.lists for insert to authenticated with check (publ
 drop policy if exists l_upd on public.lists;
 create policy l_upd on public.lists for update to authenticated using (public.can_write(calendar_id)) with check (public.can_write(calendar_id));
 drop policy if exists l_del on public.lists;
-create policy l_del on public.lists for delete to authenticated using (public.is_admin(calendar_id));
+create policy l_del on public.lists for delete to authenticated using (public.can_write(calendar_id));
 
 drop policy if exists li_sel on public.list_items;
 create policy li_sel on public.list_items for select to authenticated using (public.is_member(public.list_cal(list_id)));
@@ -361,7 +384,7 @@ grant select, insert, update, delete on all tables in schema public to authentic
 grant usage, select on all sequences in schema public to authenticated;
 revoke execute on all functions in schema public from public, anon;
 grant execute on function public.create_calendar(text, text), public.invite_info(text), public.accept_invite(text),
-  public.my_role(uuid), public.is_member(uuid), public.can_write(uuid), public.is_admin(uuid), public.shares_calendar(uuid),
+  public.my_role(uuid), public.is_member(uuid), public.can_write(uuid), public.is_admin(uuid), public.calendar_owner(uuid), public.shares_calendar(uuid),
   public.event_cal(uuid), public.list_cal(uuid), public.poll_cal(uuid), public.option_cal(uuid) to authenticated;
 
 -- ---------- Live-Aktualisierung ----------
