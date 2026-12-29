@@ -49,6 +49,9 @@ const myCals = () => S.calendars.filter(c => role(c.id));
 const shown = cid => role(cid) && (active === 'all' || active === cid);
 const canEdit = cid => ['admin','member'].includes(role(cid));
 const isAdmin = cid => role(cid) === 'admin';
+/* Wer den Kalender angelegt hat und dort noch Admin ist (wie calendar_owner() in der Datenbank), sonst null */
+const owner = cid => { const by = cal(cid)?.by; return by && role(cid, by) === 'admin' ? by : null; };
+const mayDelCal = cid => isAdmin(cid) && [null, S.me].includes(owner(cid));
 const anyEdit = () => myCals().some(c => canEdit(c.id));
 const av = (id, sz) => { const u = user(id); return `<span class="av" style="background:${esc(u.color)}${sz ? `;width:${sz}px;height:${sz}px` : ''}" title="${esc(u.name)}">${esc((u.name || '?').slice(0, 1).toUpperCase())}</span>`; };
 const greet = d => d === today() ? 'Heute' : d === rel(1) ? 'Morgen' : '';
@@ -76,7 +79,7 @@ function errMsg(e) {
   if (/Failed to fetch|NetworkError|Load failed|network/i.test(m)) return 'Keine Verbindung. Bitte später erneut versuchen.';
   if (/rate limit|too many|security purposes/i.test(m)) return 'Zu viele Versuche. Bitte ein paar Minuten warten.';
   if (/Token has expired|invalid|otp/i.test(m)) return 'Der Code ist falsch oder abgelaufen.';
-  if (/Admin|Einladung|angemeldet/.test(m)) return m;
+  if (/Admin|Einladung|angemeldet|angelegt hat/.test(m)) return m;
   return 'Das hat nicht geklappt: ' + m;
 }
 /* Führt eine Datenbank-Aktion aus, zeigt Fehler und lädt danach neu. */
@@ -106,7 +109,7 @@ async function load() {
   const N = empty(); N.me = S.me;
   N.users = pr.map(p => ({id: p.id, name: p.name || 'Ohne Namen', color: p.color, bl: p.bl, off: p.notify_off || []}));
   N.bl = pr.find(p => p.id === S.me)?.bl || '';
-  N.calendars = ca.map(c => ({id: c.id, name: c.name, color: c.color, members: me.filter(m => m.calendar_id === c.id).sort((a, b) => a.joined_at.localeCompare(b.joined_at)).map(m => ({uid: m.user_id, role: m.role}))}));
+  N.calendars = ca.map(c => ({id: c.id, name: c.name, color: c.color, by: c.created_by, members: me.filter(m => m.calendar_id === c.id).sort((a, b) => a.joined_at.localeCompare(b.joined_at)).map(m => ({uid: m.user_id, role: m.role}))}));
   N.events = ev.map(rowToEv);
   const byEv = new Map(N.events.map(e => [e.id, e]));
   for (const c of co) byEv.get(c.event_id)?.comments.push({id: c.id, uid: c.user_id, text: c.body, ts: Date.parse(c.created_at)});
@@ -877,7 +880,7 @@ function renderLists() {
    ${todo.map(row).join('') || `<p class="empty">${done.length ? 'Alles erledigt.' : 'Noch leer.'}</p>`}
    ${ed ? `<form class="row" data-add="${esc(l.id)}"><input maxlength="300" placeholder="Neuer Eintrag" aria-label="Neuer Eintrag in ${esc(l.name)}"><button class="pri">+</button></form>` : ''}
    ${done.length ? `<details class="donel" data-done="${esc(l.id)}" ${doneShut().includes(l.id) ? '' : 'open'}><summary>Erledigt (${done.length})</summary>${done.map(row).join('')}</details>` : ''}
-   ${ed ? `<div class="row"><button class="sec" data-clear="${esc(l.id)}">Erledigte entfernen</button><button class="sec" data-cl="${esc(l.id)}">Kopieren</button>${isAdmin(l.cal) ? `<button class="dan" data-dl="${esc(l.id)}">Liste löschen</button>` : ''}</div>` : ''}</div>`; }).join('') || '<p class="empty">Noch keine Listen.</p>'}</div>`;
+   ${ed ? `<div class="btnrow"><button class="sec" data-clear="${esc(l.id)}">Erledigte entfernen</button><button class="sec" data-cl="${esc(l.id)}">Kopieren</button><button class="dan" data-dl="${esc(l.id)}">Liste löschen</button></div>` : ''}</div>`; }).join('') || '<p class="empty">Noch keine Listen.</p>'}</div>`;
 }
 function bindLists() {
   const v = $('#view'), L = id => S.lists.find(x => x.id === id);
@@ -949,7 +952,7 @@ function renderNotes() {
   return `<div class="bar"><h2>Notizen</h2>${anyEdit() ? `<button class="pri" id="newNote">+ Neue Notiz</button>` : ''}</div>
   <div class="grid2">${ns.map(n => { const e = S.events.find(x => x.id === n.eventId); return `<div class="card note" style="margin:0"><h3 style="font-size:18px">${esc(n.title)}</h3><div style="white-space:pre-wrap">${esc(n.text)}</div>
   ${e ? `<button class="chip" data-ev="${esc(e.id)}" style="margin-top:10px"><span class="dot" style="background:${esc(evColor(e))}"></span>${esc(e.title)}</button>` : ''}
-  <p class="hint">${esc(cal(n.cal)?.name || '')} · ${esc(user(n.uid).name)} · ${ago(n.ts)}</p>${canEdit(n.cal) ? `<div class="row"><button class="sec" data-en="${esc(n.id)}">Bearbeiten</button><button class="sec" data-cn="${esc(n.id)}">Kopieren</button><button class="dan" data-dn="${esc(n.id)}">Löschen</button></div>` : ''}</div>`; }).join('') || '<p class="empty">Noch keine Notizen.</p>'}</div>`;
+  <p class="hint">${esc(cal(n.cal)?.name || '')} · ${esc(user(n.uid).name)} · ${ago(n.ts)}</p>${canEdit(n.cal) ? `<div class="btnrow"><button class="sec" data-en="${esc(n.id)}">Bearbeiten</button><button class="sec" data-cn="${esc(n.id)}">Kopieren</button><button class="dan" data-dn="${esc(n.id)}">Löschen</button></div>` : ''}</div>`; }).join('') || '<p class="empty">Noch keine Notizen.</p>'}</div>`;
 }
 function noteForm(n) {
   const cs = myCals().filter(c => canEdit(c.id));
@@ -980,7 +983,7 @@ function renderPolls() {
   <div class="grid2">${ps.map(p => { const mem = cal(p.cal).members.length, max = Math.max(0, ...p.options.map(o => o.votes.length)), can = canEdit(p.cal) && !p.closed;
   return `<div class="card"><h3><span class="dot" style="background:${esc(cal(p.cal).color)}"></span><span style="flex:1">${esc(p.title)}</span>${p.closed ? '<span class="tag">Abgeschlossen</span>' : ''}</h3><p class="hint" style="margin:0 0 6px">${esc(cal(p.cal).name)} · von ${esc(user(p.by).name)}${p.startT ? ' · ' + esc(p.startT) + ' Uhr' : ''}</p>
   ${p.options.map(o => `<div class="opt"><span class="lab">${esc(fmt(o.date))}${o.votes.length === max && max > 0 ? ' ★' : ''}</span><span class="avs">${o.votes.map(v => av(v, 24)).join('')}</span>${can ? `<button class="vote ${o.votes.includes(S.me) ? 'on' : ''}" data-p="${esc(p.id)}" data-o="${esc(o.id)}">${o.votes.includes(S.me) ? 'Passt ✓' : 'Passt'}</button>` : ''}<div class="meter"><i style="width:${mem ? Math.round(o.votes.length / mem * 100) : 0}%"></i></div></div>`).join('')}
-  ${isAdmin(p.cal) || (p.by === S.me && canEdit(p.cal)) ? `<div class="row">${p.closed ? '' : `<button class="pri" data-take="${esc(p.id)}">Besten Termin übernehmen</button>`}<button class="dan" data-dp="${esc(p.id)}">Löschen</button></div>` : ''}</div>`; }).join('') || '<p class="empty">Keine Abstimmungen.</p>'}</div>`;
+  ${isAdmin(p.cal) || (p.by === S.me && canEdit(p.cal)) ? `<div class="btnrow">${p.closed ? '' : `<button class="pri" data-take="${esc(p.id)}">Besten Termin übernehmen</button>`}<button class="dan" data-dp="${esc(p.id)}">Löschen</button></div>` : ''}</div>`; }).join('') || '<p class="empty">Keine Abstimmungen.</p>'}</div>`;
 }
 function bindPolls() {
   const v = $('#view'), P = id => S.polls.find(x => x.id === id);
@@ -1152,7 +1155,7 @@ function renderGroups() {
   const cs = myCals(), only = U.tab === 'einstellungen';
   return `${only ? '' : `<div class="bar"><h2>Gruppen</h2><button class="pri" data-newcal>+ Neuer Kalender</button></div>
   <div class="grid2">${cs.map(c => { const ad = isAdmin(c.id); return `<div class="card"><h3><span class="dot" style="background:${esc(c.color)}"></span><span style="flex:1">${esc(c.name)}</span>${ad ? `<button class="x" data-ec="${esc(c.id)}">Bearbeiten</button>` : ''}</h3>
-   ${c.members.map(m => `<div class="li">${av(m.uid)}<span>${esc(user(m.uid).name)}${m.uid === S.me ? ' (du)' : ''}</span>${ad && m.uid !== S.me ? `<select data-role="${esc(c.id)}" data-uid="${esc(m.uid)}" aria-label="Rolle von ${esc(user(m.uid).name)}" style="width:auto;min-height:38px;padding:4px 8px">${Object.entries(ROLES).map(([k, n]) => `<option value="${k}" ${k === m.role ? 'selected' : ''}>${n}</option>`).join('')}</select><button class="x" data-rm="${esc(c.id)}" data-uid="${esc(m.uid)}" aria-label="${esc(user(m.uid).name)} entfernen">✕</button>` : `<span class="tag">${ROLES[m.role]}</span>`}</div>`).join('')}
+   ${c.members.map(m => `<div class="li">${av(m.uid)}<span>${esc(user(m.uid).name)}${m.uid === S.me ? ' (du)' : ''}</span>${ad && m.uid !== S.me && m.uid !== owner(c.id) ? `<select data-role="${esc(c.id)}" data-uid="${esc(m.uid)}" aria-label="Rolle von ${esc(user(m.uid).name)}" style="width:auto;min-height:38px;padding:4px 8px">${Object.entries(ROLES).map(([k, n]) => `<option value="${k}" ${k === m.role ? 'selected' : ''}>${n}</option>`).join('')}</select><button class="x" data-rm="${esc(c.id)}" data-uid="${esc(m.uid)}" aria-label="${esc(user(m.uid).name)} entfernen">✕</button>` : `<span class="tag">${m.uid === owner(c.id) ? 'Admin · Ersteller' : ROLES[m.role]}</span>`}</div>`).join('')}
    <div class="btnrow">${ad ? `<button class="pri" data-inv="${esc(c.id)}">Personen einladen</button>` : ''}<button class="sec" data-leave="${esc(c.id)}">Verlassen</button></div>
    ${ad ? `<div id="invs-${esc(c.id)}"></div>` : ''}
   </div>`; }).join('') || '<p class="empty">Du bist noch in keinem Kalender.</p>'}</div>`}
@@ -1195,7 +1198,7 @@ function inviteDialog(c) {
   };
 }
 function calDialog(c) {
-  openDlg(c ? 'Kalender bearbeiten' : 'Neuer Kalender', `<label for="nc-n">Name</label><input id="nc-n" maxlength="60" value="${esc(c?.name || (myCals().length ? '' : 'Familie'))}" placeholder="z. B. Familie, Freunde, Fußballverein"><label>Farbe</label><div class="sw">${COLORS.map((x, i) => `<input type="radio" name="cc" id="cc-${i}" value="${x}" ${(c?.color || COLORS[myCals().length % COLORS.length]) === x ? 'checked' : ''}><label for="cc-${i}" style="background:${x}"></label>`).join('')}</div>`, `${c ? `<button class="dan" id="nc-d">Kalender löschen</button>` : ''}<button class="sec" data-close>Abbrechen</button><button class="pri" id="nc-s">Speichern</button>`);
+  openDlg(c ? 'Kalender bearbeiten' : 'Neuer Kalender', `<label for="nc-n">Name</label><input id="nc-n" maxlength="60" value="${esc(c?.name || (myCals().length ? '' : 'Familie'))}" placeholder="z. B. Familie, Freunde, Fußballverein"><label>Farbe</label><div class="sw">${COLORS.map((x, i) => `<input type="radio" name="cc" id="cc-${i}" value="${x}" ${(c?.color || COLORS[myCals().length % COLORS.length]) === x ? 'checked' : ''}><label for="cc-${i}" style="background:${x}"></label>`).join('')}</div>`, `${c && mayDelCal(c.id) ? `<button class="dan" id="nc-d">Kalender löschen</button>` : ''}<button class="sec" data-close>Abbrechen</button><button class="pri" id="nc-s">Speichern</button>`);
   $('#nc-s').onclick = async () => {
     const n = $('#nc-n').value.trim(); if (!n) return; const col = dlg.querySelector('[name=cc]:checked').value;
     if (c) { if (await run(sb.from('calendars').update({name: n, color: col}).eq('id', c.id), 'Gespeichert')) dlg.close(); }
