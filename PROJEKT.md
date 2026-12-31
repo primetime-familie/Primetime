@@ -12,7 +12,7 @@ Erinnerungen (per Push auch bei geschlossener App), Fotos, Dokumente (PDF/Office
 Notizen, Abstimmungen („Wann passt es allen?“), Aktivitäts-Feed, Feiertage pro Bundesland,
 ICS-Import/-Export, Kopieren von Terminen (auch auf mehrere Tage oder in andere Kalender), Listen und Notizen, Push-Benachrichtigungen bei neuen, geänderten
 und abgesagten Terminen (pro Kalender abschaltbar), Anzeige des Speicherplatzes,
-Verbindung mit Claude als MCP-Connector (Termine, Listen und Notizen per Chat).
+Verbindung mit Claude als MCP-Connector (Termine, Listen und Notizen per Chat, Dateien an Termine anhängen).
 
 ## Grundsätze
 - **Null Kosten:** nur kostenlose Stufen (Supabase Free, GitHub Pages, Gmail-SMTP).
@@ -81,6 +81,10 @@ Der öffentliche VAPID-Schlüssel steht in `config.js`.
   dynamische Registrierung an). Die Seite erlaubt nur Rückleitungen zu claude.ai/claude.com/anthropic.com oder localhost.
   Die Function gibt bei fehlendem Zugang 401 mit `WWW-Authenticate … resource_metadata=…/mcp/.well-known/oauth-protected-resource` zurück.
   Was Claude ändert, steht im Aktivitäts-Feed mit „(über Claude)“.
+- Dateien über Claude: `anhang_hochladen_starten` gibt eine signierte Upload-Adresse, Claude sendet die Datei direkt an den
+  Speicher (`PUT`), `anhang_speichern` trägt sie im Termin ein. So passen auch große PDFs, die nicht als Text durch den Chat gehen.
+  Claude braucht dafür Netzzugang zu `jreagrgdlfjnfpejsdiy.supabase.co`; ohne ihn geht nur `anhang_direkt` (kleine Dateien).
+  Hochgeladene, aber nie gespeicherte Dateien bleiben im Speicher liegen, bis der Kalender gelöscht wird.
 
 ## Betrieb
 - Änderungen: Code ändern, testen, nach `main` pushen → nach 1–2 Minuten live.

@@ -23,7 +23,9 @@ const json = (body: unknown, status = 200, extra: Record<string, string> = {}) =
 
 // ---------- Hilfen ----------
 type Ev = {id: string; calendar_id: string; title: string; start_date: string; end_date: string | null; all_day: boolean; start_time: string;
-  end_time: string; location: string; address: string; description: string; people: string[]; rec: string; until: string | null; exdates: string[]; remind: string};
+  end_time: string; location: string; address: string; description: string; people: string[]; rec: string; until: string | null; exdates: string[]; remind: string;
+  photos: string[]; docs: Doc[]; updated_at: string};
+type Doc = {path: string; name: string; size: number; type: string; by: string};
 class UserError extends Error {}
 const fail = (m: string): never => { throw new UserError(m); };
 const isDate = (s: unknown) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s + 'T00:00:00Z'));
@@ -105,6 +107,7 @@ const evOut = (e: Ev, cal: string, who: Map<string, string>, o?: {date: string; 
   ...(e.people?.length ? {personen: e.people.map((p) => who.get(p) ?? '?')} : {}),
   ...(e.rec !== 'none' ? {wiederholung: e.rec, ...(e.until ? {wiederholen_bis: e.until} : {}), serie_beginnt: e.start_date} : {}),
   ...(e.remind !== '' ? {erinnerung_minuten_vorher: Number(e.remind)} : {}),
+  ...(e.docs?.length ? {dokumente: e.docs.map((d) => d.name)} : {}), ...(e.photos?.length ? {fotos: e.photos.length} : {}),
 });
 
 // Felder aus den Werkzeug-Argumenten in eine Datenbank-Zeile übertragen (nur gesetzte Felder)
@@ -127,6 +130,48 @@ function toRow(a: Record<string, unknown>, members: {id: string; name: string}[]
   if (a.personen !== undefined) r.people = peopleIds(members, a.personen);
   if (r.all_day) { r.start_time = ''; r.end_time = ''; }
   return r;
+}
+
+// ---------- Anhänge ----------
+// Gleiche Regeln wie in der App: Dokumente bis 10 MB (Bucket docs), Bilder bis 3 MB (Bucket photos), Pfad Kalender/Termin/Datei
+const OOX = 'application/vnd.openxmlformats-officedocument.', ODF = 'application/vnd.oasis.opendocument.';
+const DOC_TYPES: Record<string, string> = {pdf: 'application/pdf', txt: 'text/plain', ics: 'text/calendar', doc: 'application/msword', docx: OOX + 'wordprocessingml.document',
+  xls: 'application/vnd.ms-excel', xlsx: OOX + 'spreadsheetml.sheet', ppt: 'application/vnd.ms-powerpoint', pptx: OOX + 'presentationml.presentation', odt: ODF + 'text', ods: ODF + 'spreadsheet'};
+const IMG_TYPES: Record<string, string> = {jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp'};
+const B64_MAX = 1024 * 1024;
+const mb = (n: number) => (n / 1048576).toFixed(1).replace('.', ',') + ' MB';
+// wie safeName() in app.js
+const safeName = (n: string) => n.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss').replace(/[^\w.-]+/g, '_').replace(/_+/g, '_').slice(-80);
+function fileKind(v: unknown) {
+  const name = String(v ?? '').replace(/[\u0000-\u001f\u007f/\\]+/g, ' ').trim();
+  if (!name) fail('dateiname fehlt');
+  if (name.length > 200) fail('dateiname ist zu lang (max. 200 Zeichen)');
+  const ext = (name.match(/\.([a-z0-9]+)$/i)?.[1] ?? '').toLowerCase();
+  const img = Object.hasOwn(IMG_TYPES, ext), type = img ? IMG_TYPES[ext] : Object.hasOwn(DOC_TYPES, ext) ? DOC_TYPES[ext] : '';
+  if (!type) fail('Dateityp nicht erlaubt. Der dateiname braucht eine dieser Endungen: ' + [...Object.keys(DOC_TYPES), ...Object.keys(IMG_TYPES)].join(', '));
+  return {name, type, ext, bucket: img ? 'photos' : 'docs', max: (img ? 3 : 10) * 1048576};
+}
+type Kind = ReturnType<typeof fileKind>;
+const newPath = (e: Ev, f: Kind) => `${e.calendar_id}/${e.id}/` + (f.bucket === 'photos' ? `${crypto.randomUUID()}.${f.ext}` : `${crypto.randomUUID().slice(0, 8)}-${safeName(f.name)}`);
+function checkRoom(e: Ev, f: Kind) { if (f.bucket === 'docs' && (e.docs ?? []).length >= 30) fail('An diesem Termin hängen schon 30 Dokumente, mehr geht nicht'); }
+// Fotos/Dokumente ändern, ohne gleichzeitige Änderungen aus der App zu überschreiben
+async function patchFiles(c: Ctx, id: string, change: (e: Ev) => Partial<Ev>): Promise<Ev> {
+  for (let i = 0; i < 4; i++) {
+    const e = await getEvent(c, id);
+    const rows = await q<Ev[]>(c.sb.from('events').update(change(e)).eq('id', id).eq('updated_at', e.updated_at).select('*'));
+    if (rows?.length) return rows[0];
+  }
+  return fail('Keine Berechtigung, diesen Termin zu ändern (oder er wird gerade von jemand anderem geändert)');
+}
+async function link(c: Ctx, e: Ev, f: Kind, path: string, size: number) {
+  await patchFiles(c, e.id, (cur) => {
+    if (f.bucket === 'photos') return {photos: [...new Set([...(cur.photos ?? []), path])]};
+    if ((cur.docs ?? []).some((d) => d.path === path)) return {docs: cur.docs};
+    checkRoom(cur, f);
+    return {docs: [...(cur.docs ?? []), {path, name: f.name, size, type: f.type, by: c.uid}]};
+  });
+  await act(c, e.calendar_id, `hat „${f.name}“ an „${e.title}“ angehängt`);
+  return {ok: true, termin: e.title, datum: e.start_date, angehaengt: f.name, groesse_bytes: size};
 }
 
 // ---------- Werkzeuge ----------
@@ -164,6 +209,22 @@ const TOOLS = [
   {name: 'termin_loeschen', title: 'Termin löschen', annotations: {readOnlyHint: false, destructiveHint: true, openWorldHint: false},
     description: 'Löscht einen Termin für alle. Mit nur_am_datum wird bei einem wiederkehrenden Termin nur dieses eine Vorkommen abgesagt. Vorher bei der Person nachfragen.',
     inputSchema: {type: 'object', properties: {id: S('ID des Termins'), nur_am_datum: S('Nur dieses Vorkommen absagen, JJJJ-MM-TT (optional)')}, required: ['id']}},
+  {name: 'anhang_hochladen_starten', title: 'Datei-Upload vorbereiten', annotations: {readOnlyHint: false, destructiveHint: false, openWorldHint: false},
+    description: 'Schritt 1 von 2, um eine Datei (z. B. eine PDF aus einer E-Mail) an einen Termin zu hängen. Liefert eine zeitlich begrenzte upload_url. Die Datei danach unverändert per HTTP PUT dorthin senden (fertiger curl-Befehl liegt bei), dann anhang_speichern aufrufen. ' +
+      'Dokumente bis 10 MB (pdf, txt, ics, doc, docx, xls, xlsx, ppt, pptx, odt, ods), Bilder bis 3 MB (jpg, png, webp). Ohne die Möglichkeit, Befehle auszuführen, bei kleinen Dateien anhang_direkt nehmen.',
+    inputSchema: {type: 'object', properties: {termin_id: S('ID des Termins'), dateiname: S('Dateiname mit Endung, so wie er im Termin erscheinen soll')}, required: ['termin_id', 'dateiname']}},
+  {name: 'anhang_speichern', title: 'Hochgeladene Datei anhängen', annotations: {readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false},
+    description: 'Schritt 2 von 2: hängt die hochgeladene Datei an den Termin. Alle im Kalender können sie dann sehen. Danach groesse_bytes mit der Originaldatei vergleichen. Bei wiederkehrenden Terminen gilt der Anhang für die ganze Serie.',
+    inputSchema: {type: 'object', properties: {termin_id: S('ID des Termins'), pfad: S('pfad aus anhang_hochladen_starten'), dateiname: S('Derselbe Dateiname wie in Schritt 1')}, required: ['termin_id', 'pfad', 'dateiname']}},
+  {name: 'anhang_direkt', title: 'Kleine Datei direkt anhängen', annotations: {readOnlyHint: false, destructiveHint: false, openWorldHint: false},
+    description: 'Hängt eine kleine Datei (höchstens 1 MB, sinnvoll bis etwa 50 KB) in einem Schritt an einen Termin, Inhalt als Base64. Für alles Größere anhang_hochladen_starten verwenden. Den Inhalt nie raten oder kürzen.',
+    inputSchema: {type: 'object', properties: {termin_id: S('ID des Termins'), dateiname: S('Dateiname mit Endung'), inhalt_base64: S('Vollständiger Dateiinhalt als Base64')}, required: ['termin_id', 'dateiname', 'inhalt_base64']}},
+  {name: 'anhaenge_anzeigen', title: 'Anhänge anzeigen', annotations: RO,
+    description: 'Zeigt Dokumente und Fotos eines Termins mit Links zum Herunterladen (eine Stunde gültig). Die Links nicht weitergeben.',
+    inputSchema: {type: 'object', properties: {termin_id: S('ID des Termins')}, required: ['termin_id']}},
+  {name: 'anhang_entfernen', title: 'Anhang entfernen', annotations: {readOnlyHint: false, destructiveHint: true, openWorldHint: false},
+    description: 'Löscht ein Dokument oder Foto endgültig von einem Termin. Fremde Dokumente dürfen nur Admins entfernen. Vorher bei der Person nachfragen.',
+    inputSchema: {type: 'object', properties: {termin_id: S('ID des Termins'), pfad: S('pfad aus anhaenge_anzeigen')}, required: ['termin_id', 'pfad']}},
   {name: 'listen_anzeigen', title: 'Listen anzeigen', annotations: RO,
     description: 'Zeigt Listen (z. B. Einkaufsliste) mit ihren Einträgen.',
     inputSchema: {type: 'object', properties: {kalender_id: S('ID oder Name eines Kalenders (optional)'), nur_offene: {type: 'boolean', description: 'Nur nicht abgehakte Einträge'}}}},
@@ -260,6 +321,65 @@ async function call(c: Ctx, name: string, a: Record<string, unknown>): Promise<u
       await act(c, e.calendar_id, `hat „${e.title}“ gelöscht`);
       return {ok: true, geloescht: e.title};
     }
+    case 'anhang_hochladen_starten': {
+      const e = await getEvent(c, a.termin_id), f = fileKind(a.dateiname);
+      checkRoom(e, f);
+      const path = newPath(e, f);
+      const {data, error} = await c.sb.storage.from(f.bucket).createSignedUploadUrl(path);
+      if (error || !data) fail('Upload nicht möglich (keine Berechtigung in diesem Kalender?): ' + (error?.message ?? ''));
+      return {termin: e.title, datum: e.start_date, pfad: path, dateiname: f.name, max_bytes: f.max, upload_url: data!.signedUrl, methode: 'PUT', content_type: f.type,
+        befehl: `curl --fail-with-body -sS -X PUT -H 'Content-Type: ${f.type}' --data-binary @DATEI '${data!.signedUrl}'`,
+        danach: 'anhang_speichern mit termin_id, pfad und dateiname aufrufen'};
+    }
+    case 'anhang_speichern': {
+      const e = await getEvent(c, a.termin_id), f = fileKind(a.dateiname), path = String(a.pfad ?? '');
+      const dir = `${e.calendar_id}/${e.id}`, file = path.slice(dir.length + 1);
+      if (!path.startsWith(dir + '/') || !/^[\w.-]+$/.test(file)) fail('pfad gehört nicht zu diesem Termin');
+      const {data, error} = await c.sb.storage.from(f.bucket).list(dir, {search: file, limit: 10});
+      if (error) fail('Speicher: ' + error.message);
+      const size = Number(data?.find((x) => x.name === file)?.metadata?.size ?? 0);
+      if (!size) fail('Die Datei ist noch nicht (oder leer) angekommen. Erst per PUT an die upload_url senden, dann erneut versuchen.');
+      if ((e.docs ?? []).some((d) => d.path === path) || (e.photos ?? []).includes(path)) return {ok: true, termin: e.title, datum: e.start_date, angehaengt: f.name, groesse_bytes: size, hinweis: 'War schon angehängt'};
+      return await link(c, e, f, path, size);
+    }
+    case 'anhang_direkt': {
+      const e = await getEvent(c, a.termin_id), f = fileKind(a.dateiname);
+      checkRoom(e, f);
+      const b64 = String(a.inhalt_base64 ?? '').replace(/^data:[^,]*,/, '').replace(/\s+/g, '');
+      if (b64.length > Math.ceil(B64_MAX / 3) * 4) fail(`Zu groß für diesen Weg (max. ${mb(B64_MAX)}). Bitte anhang_hochladen_starten verwenden.`);
+      let bytes = new Uint8Array();
+      try { bytes = Uint8Array.from(atob(b64), (x) => x.charCodeAt(0)); } catch { fail('inhalt_base64 ist kein gültiges Base64'); }
+      if (!bytes.length) fail('inhalt_base64 ist leer');
+      if (f.ext === 'pdf' && !new TextDecoder('latin1').decode(bytes.slice(0, 1024)).includes('%PDF-')) fail('Der Inhalt ist keine PDF-Datei');
+      const path = newPath(e, f);
+      const {error} = await c.sb.storage.from(f.bucket).upload(path, bytes, {contentType: f.type});
+      if (error) fail('Upload nicht möglich (keine Berechtigung in diesem Kalender?): ' + error.message);
+      try { return await link(c, e, f, path, bytes.length); }
+      catch (x) { await c.sb.storage.from(f.bucket).remove([path]); throw x; }
+    }
+    case 'anhaenge_anzeigen': {
+      const e = await getEvent(c, a.termin_id), docs = e.docs ?? [], photos = e.photos ?? [];
+      const urls = async (bucket: string, paths: string[]) => {
+        if (!paths.length) return new Map<string, string>();
+        const {data, error} = await c.sb.storage.from(bucket).createSignedUrls(paths, 3600);
+        if (error) fail('Speicher: ' + error.message);
+        return new Map((data ?? []).map((d) => [d.path ?? '', d.signedUrl]));
+      };
+      const [du, pu] = await Promise.all([urls('docs', docs.map((d) => d.path)), urls('photos', photos)]);
+      return {termin: e.title, datum: e.start_date,
+        dokumente: docs.map((d) => ({name: d.name, groesse_bytes: d.size, typ: d.type, pfad: d.path, link: du.get(d.path) || null})),
+        fotos: photos.map((p) => ({pfad: p, link: pu.get(p) || null}))};
+    }
+    case 'anhang_entfernen': {
+      const e = await getEvent(c, a.termin_id), path = String(a.pfad ?? '');
+      const doc = (e.docs ?? []).find((d) => d.path === path);
+      if (!doc && !(e.photos ?? []).includes(path)) fail('Diesen Anhang gibt es an dem Termin nicht');
+      if (doc && doc.by !== c.uid && (await calendars(c)).find((k) => k.id === e.calendar_id)?.meine_rolle !== ROLE.admin) fail('Dieses Dokument hat jemand anderes angehängt, entfernen dürfen es nur Admins');
+      await patchFiles(c, e.id, (cur) => doc ? {docs: (cur.docs ?? []).filter((d) => d.path !== path)} : {photos: (cur.photos ?? []).filter((p) => p !== path)});
+      await c.sb.storage.from(doc ? 'docs' : 'photos').remove([path]);
+      await act(c, e.calendar_id, `hat ${doc ? `„${doc.name}“` : 'ein Foto'} von „${e.title}“ entfernt`);
+      return {ok: true, entfernt: doc?.name ?? path};
+    }
     case 'listen_anzeigen': {
       const cals = await calendars(c);
       const cal = a.kalender_id ? await pickCal(c, a.kalender_id) : null;
@@ -318,8 +438,9 @@ async function handle(m: Rpc, ctx: Ctx): Promise<unknown | undefined> {
       const v = String(m.params?.protocolVersion ?? VERSION);
       return ok({protocolVersion: ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25'].includes(v) ? v : VERSION,
         capabilities: {tools: {listChanged: false}},
-        serverInfo: {name: 'primetime', title: 'Primetime Familienkalender', version: '1.0.0'},
-        instructions: 'Primetime ist der Familienkalender. Datum immer als JJJJ-MM-TT, Uhrzeiten als HH:MM in deutscher Zeit. Zuerst kalender_liste aufrufen, um Kalender-IDs und das heutige Datum zu erfahren. Vor dem Löschen nachfragen.'});
+        serverInfo: {name: 'primetime', title: 'Primetime Familienkalender', version: '1.1.0'},
+        instructions: 'Primetime ist der Familienkalender. Datum immer als JJJJ-MM-TT, Uhrzeiten als HH:MM in deutscher Zeit. Zuerst kalender_liste aufrufen, um Kalender-IDs und das heutige Datum zu erfahren. Vor dem Löschen nachfragen. ' +
+          'Datei aus einer E-Mail anhängen: Datei herunterladen, Termin suchen (bei mehreren passenden nachfragen), anhang_hochladen_starten, Datei per PUT senden, anhang_speichern.'});
     }
     case 'ping': return ok({});
     case 'tools/list': return ok({tools: TOOLS});
