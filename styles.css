@@ -260,6 +260,12 @@ a.doc:hover{border-color:var(--acc)}
  .page .db{flex:1}.page .box,.page .cm,.page .ppl .chip{background:var(--card)}.page .dh{padding:max(10px,env(safe-area-inset-top)) 12px 10px}
  .page .df{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;padding:8px 12px max(8px,env(safe-area-inset-bottom))}.page .df .sec{background:none;font-weight:700}
 }
+/* Logos an Terminen */
+.lg{margin-right:.3em;font-style:normal}.ev .lg{margin-right:2px}
+.logos{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}@media(min-width:480px){.logos{grid-template-columns:repeat(6,minmax(0,1fr))}}
+.logos button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:56px;padding:4px 0;border:1.5px solid var(--line);border-radius:12px;background:var(--card);font-size:12px;font-weight:600;line-height:1.2;letter-spacing:-.2px;color:var(--mut)}
+.logos button span{font-size:22px;line-height:1.15}.logos .on{border-color:var(--acc);background:var(--accs);color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+#ef label small{font-weight:600;color:var(--mut)}
 /* Kurzes Terminformular */
 .days3{display:flex;gap:8px;flex-wrap:wrap}.days3 button,.allday{background:var(--card);border:1.5px solid var(--line);font-weight:600;padding:0 13px;border-radius:12px}
 .days3 .on{background:var(--acc);border-color:var(--acc);color:#fff}

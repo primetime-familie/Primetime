@@ -33,6 +33,9 @@ Listen sind zugeklappt und zeigen nur Name und Zahl der offenen Einträge; Antip
 Neustart der App, neue Listen sind gleich offen).
 In Listen rutscht Abgehaktes nach unten in den Bereich „Erledigt“ (auf- und zuklappbar, pro Gerät gemerkt).
 
+**Logos:** Jeder Termin kann ein Emoji-Logo haben (`LOGOS` in `app.js`, Spalte `events.logo`). Es steht überall links neben
+dem Namen. Ein neues Logo braucht einen Eintrag in `LOGOS` und im Check `events_logo_check` (erst Datenbank, dann App).
+
 **Rechte:** Admins und Mitglieder dürfen jede Liste in ihrem Kalender löschen. Wer den Kalender angelegt hat und dort
 Admin ist, kann von niemandem entfernt oder herabgestuft werden, und nur diese Person kann den Kalender löschen
 (`calendar_owner()` in der Datenbank, `owner()` in `app.js`). Verlässt sie den Kalender, dürfen das wieder alle Admins.
@@ -95,4 +98,4 @@ Der öffentliche VAPID-Schlüssel steht in `config.js`.
 - Speicher frei: 500 MB Datenbank, 1 GB Dateien, 500.000 Function-Aufrufe im Monat.
 
 ## Ideen für später
-- Symbol pro Kalender, Labels/Kategorien wie in TimeTree.
+- Symbol pro Kalender.
