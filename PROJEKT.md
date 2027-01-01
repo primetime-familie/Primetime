@@ -31,6 +31,9 @@ drei Punkte: Kalender, Listen, Mehr. „Neues“ öffnet die Glocke (Zahl = unge
 Termin öffnet sich als ganze Seite. Am PC bleibt die Seitenleiste mit allen Bereichen.
 In Listen rutscht Abgehaktes nach unten in den Bereich „Erledigt“ (auf- und zuklappbar, pro Gerät gemerkt).
 
+**Termin anlegen:** Anfang und Ende haben je Datum und Uhrzeit. Verschiebt man den Anfang, wandert das Ende mit. Liegt die Endzeit am
+selben Tag vor der Anfangszeit (22 bis 6 Uhr), springt das Ende auf den nächsten Tag.
+
 **Rechte:** Admins und Mitglieder dürfen jede Liste in ihrem Kalender löschen. Wer den Kalender angelegt hat und dort
 Admin ist, kann von niemandem entfernt oder herabgestuft werden, und nur diese Person kann den Kalender löschen
 (`calendar_owner()` in der Datenbank, `owner()` in `app.js`). Verlässt sie den Kalender, dürfen das wieder alle Admins.
