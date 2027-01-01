@@ -651,3 +651,11 @@ begin
 end $$;
 revoke execute on function public.bump_notify_batch(uuid, uuid, int, int, int, text[]) from public, anon, authenticated;
 grant execute on function public.bump_notify_batch(uuid, uuid, int, int, int, text[]) to service_role;
+
+-- =====================================================================
+-- Version 6: Logo an Terminen (Schlüssel wie LOGOS in app.js, '' = ohne)
+-- =====================================================================
+alter table public.events add column if not exists logo text not null default '';
+alter table public.events drop constraint if exists events_logo_check;
+alter table public.events add constraint events_logo_check
+  check (logo in ('','urlaub','arbeit','geburtstag','ausflug','arzt','schule','sport','essen','feier','fahrt','einkaufen','haushalt'));
