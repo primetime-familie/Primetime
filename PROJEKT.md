@@ -29,10 +29,15 @@ die Terminnamen direkt in den Tagen (mehrtägige als durchgehender Balken, höch
 wechselt man durch Wischen nach links oder rechts (oder mit den Pfeilen). Das Menü hat
 drei Punkte: Kalender, Listen, Mehr. „Neues“ öffnet die Glocke (Zahl = ungelesen, pro Gerät gemerkt). Ein
 Termin öffnet sich als ganze Seite. Am PC bleibt die Seitenleiste mit allen Bereichen.
+Listen sind zugeklappt und zeigen nur Name und Zahl der offenen Einträge; Antippen klappt sie zum Bearbeiten auf (bis zum
+Neustart der App, neue Listen sind gleich offen).
 In Listen rutscht Abgehaktes nach unten in den Bereich „Erledigt“ (auf- und zuklappbar, pro Gerät gemerkt).
 
 **Termin anlegen:** Anfang und Ende haben je Datum und Uhrzeit. Verschiebt man den Anfang, wandert das Ende mit. Liegt die Endzeit am
 selben Tag vor der Anfangszeit (22 bis 6 Uhr), springt das Ende auf den nächsten Tag.
+
+**Logos:** Jeder Termin kann ein Emoji-Logo haben (`LOGOS` in `app.js`, Spalte `events.logo`). Es steht überall links neben
+dem Namen. Ein neues Logo braucht einen Eintrag in `LOGOS` und im Check `events_logo_check` (erst Datenbank, dann App).
 
 **Rechte:** Admins und Mitglieder dürfen jede Liste in ihrem Kalender löschen. Wer den Kalender angelegt hat und dort
 Admin ist, kann von niemandem entfernt oder herabgestuft werden, und nur diese Person kann den Kalender löschen
@@ -96,4 +101,4 @@ Der öffentliche VAPID-Schlüssel steht in `config.js`.
 - Speicher frei: 500 MB Datenbank, 1 GB Dateien, 500.000 Function-Aufrufe im Monat.
 
 ## Ideen für später
-- Symbol pro Kalender, Labels/Kategorien wie in TimeTree.
+- Symbol pro Kalender.

@@ -19,6 +19,9 @@ const fDLs = new Intl.DateTimeFormat('de-DE', {weekday:'long', day:'numeric', mo
 const fmt = s => fD.format(parse(s));
 const COLORS = ['#ff6b57','#2f9bff','#22a06b','#f5a524','#a259ff','#ff4d9a','#14b8c4','#6b7280'];
 const ROLES = {admin:'Admin', member:'Mitglied', viewer:'Nur lesen'};
+/* Auswählbare Logos für Termine; gespeichert wird der Schlüssel (events.logo) */
+const LOGOS = {urlaub: ['🏖️', 'Urlaub'], arbeit: ['💼', 'Arbeit'], geburtstag: ['🎂', 'Geburtstag'], ausflug: ['🏞️', 'Ausflug'], arzt: ['🩺', 'Arzt'], schule: ['🎓', 'Schule/Kita'], sport: ['⚽', 'Sport'], essen: ['🍽️', 'Essen'], feier: ['🎉', 'Feier'], fahrt: ['🚗', 'Fahrt'], einkaufen: ['🛒', 'Einkaufen'], haushalt: ['🏠', 'Haushalt']};
+const logo = e => LOGOS[e.logo] ? `<span class="lg" role="img" aria-label="${LOGOS[e.logo][1]}">${LOGOS[e.logo][0]}</span>` : '';
 const REC = {none:'Keine', daily:'Täglich', weekly:'Wöchentlich', monthly:'Monatlich', yearly:'Jährlich'};
 const REM = {'':'Keine','0':'Zur Startzeit','10':'10 Minuten vorher','30':'30 Minuten vorher','60':'1 Stunde vorher','120':'2 Stunden vorher','1440':'1 Tag vorher','2880':'2 Tage vorher','10080':'1 Woche vorher'};
 const BL = {'':'Nur bundesweite',BW:'Baden-Württemberg',BY:'Bayern',BE:'Berlin',BB:'Brandenburg',HB:'Bremen',HH:'Hamburg',HE:'Hessen',MV:'Mecklenburg-Vorpommern',NI:'Niedersachsen',NW:'Nordrhein-Westfalen',RP:'Rheinland-Pfalz',SL:'Saarland',SN:'Sachsen',ST:'Sachsen-Anhalt',SH:'Schleswig-Holstein',TH:'Thüringen'};
@@ -95,8 +98,8 @@ async function run(p, ok) {
 const act = (cid, text, ev, day) => sb.from('activity').insert({calendar_id: cid, text: text.slice(0, 290), ...(ev ? {event_id: ev} : {}), ...(day ? {day} : {})}).then(() => {}, () => {});
 
 /* ---------- Daten ---------- */
-const rowToEv = r => ({id: r.id, cal: r.calendar_id, title: r.title, start: r.start_date, end: r.end_date || '', allDay: r.all_day, startT: r.start_time, endT: r.end_time, loc: r.location, addr: r.address, desc: r.description, color: r.color, people: r.people || [], rec: r.rec, until: r.until || '', ex: r.exdates || [], remind: r.remind, photos: r.photos || [], docs: Array.isArray(r.docs) ? r.docs : [], comments: [], by: r.created_by, ts: Date.parse(r.created_at)});
-const evToRow = e => ({calendar_id: e.cal, title: e.title, start_date: e.start, end_date: e.end || null, all_day: !!e.allDay, start_time: e.startT || '', end_time: e.endT || '', location: e.loc || '', address: e.addr || '', description: e.desc || '', color: e.color || '', people: e.people || [], rec: e.rec || 'none', until: e.until || null, exdates: e.ex || [], remind: e.remind || '', photos: e.photos || [], docs: e.docs || []});
+const rowToEv = r => ({id: r.id, cal: r.calendar_id, title: r.title, start: r.start_date, end: r.end_date || '', allDay: r.all_day, startT: r.start_time, endT: r.end_time, loc: r.location, addr: r.address, desc: r.description, color: r.color, logo: r.logo || '', people: r.people || [], rec: r.rec, until: r.until || '', ex: r.exdates || [], remind: r.remind, photos: r.photos || [], docs: Array.isArray(r.docs) ? r.docs : [], comments: [], by: r.created_by, ts: Date.parse(r.created_at)});
+const evToRow = e => ({calendar_id: e.cal, title: e.title, start_date: e.start, end_date: e.end || null, all_day: !!e.allDay, start_time: e.startT || '', end_time: e.endT || '', location: e.loc || '', address: e.addr || '', description: e.desc || '', color: e.color || '', logo: e.logo || '', people: e.people || [], rec: e.rec || 'none', until: e.until || null, exdates: e.ex || [], remind: e.remind || '', photos: e.photos || [], docs: e.docs || []});
 
 let loadNr = 0;
 async function load() {
@@ -262,7 +265,7 @@ function evItem(o) {
   const e = o.e, c = cal(e.cal);
   const multi = o.date !== o.end ? spanText(e, o.date, o.end) : '';
   const info = [multi, e.loc || e.addr, active === 'all' ? c.name : '', e.rec && e.rec !== 'none' ? REC[e.rec] : '', e.comments.length ? e.comments.length + ' Kommentar' + (e.comments.length > 1 ? 'e' : '') : ''].filter(Boolean).join(' · ');
-  return `<button class="item" data-ev="${esc(e.id)}" data-d="${esc(o.date)}"><span class="stripe" style="background:${esc(evColor(e))}"></span><span class="when">${e.allDay || !e.startT ? 'Ganz-<br>tägig' : esc(e.startT) + (e.endT && !multi ? `<br><span style="font-weight:500">${esc(e.endT)}</span>` : '')}</span><div style="flex:1"><div class="t">${esc(e.title)}</div><div class="s">${esc(info)}</div></div><div class="avs">${e.people.slice(0, 4).map(p => av(p, 26)).join('')}</div></button>`;
+  return `<button class="item" data-ev="${esc(e.id)}" data-d="${esc(o.date)}"><span class="stripe" style="background:${esc(evColor(e))}"></span><span class="when">${e.allDay || !e.startT ? 'Ganz-<br>tägig' : esc(e.startT) + (e.endT && !multi ? `<br><span style="font-weight:500">${esc(e.endT)}</span>` : '')}</span><div style="flex:1"><div class="t">${logo(e)}${esc(e.title)}</div><div class="s">${esc(info)}</div></div><div class="avs">${e.people.slice(0, 4).map(p => av(p, 26)).join('')}</div></button>`;
 }
 function agenda(d) {
   const list = onDay(occ(d, d), d), h = hol(d);
@@ -279,8 +282,8 @@ function glance() {
   const polls = S.polls.filter(p => shown(p.cal) && !p.closed), mine = polls.filter(p => !p.options.some(o => o.votes.includes(S.me))).length;
   const nxWhen = nx ? (nx.date === t ? 'Heute' : nx.date === rel(1) ? 'Morgen' : fmt(nx.date)) + (nx.e.allDay || !nx.e.startT ? '' : ', ' + nx.e.startT + ' Uhr') : '';
   return `<div class="glance">
-   <button class="g hi" ${nx ? `data-ev="${esc(nx.e.id)}" data-d="${esc(nx.date)}"` : 'data-nav="0"'}><span class="gl">${icon('clock')}Als Nächstes</span><b>${nx ? esc(nx.e.title) : 'Nichts geplant'}</b><span class="gs">${esc(nxWhen)}</span></button>
-   <button class="g" data-nav="0"><span class="gl">${icon('sun')}Heute</span><b>${tl.length} ${tl.length === 1 ? 'Termin' : 'Termine'}</b><span class="gs">${esc(tl.map(o => o.e.title).join(', ') || 'Ein freier Tag')}</span></button>
+   <button class="g hi" ${nx ? `data-ev="${esc(nx.e.id)}" data-d="${esc(nx.date)}"` : 'data-nav="0"'}><span class="gl">${icon('clock')}Als Nächstes</span><b>${nx ? logo(nx.e) + esc(nx.e.title) : 'Nichts geplant'}</b><span class="gs">${esc(nxWhen)}</span></button>
+   <button class="g" data-nav="0"><span class="gl">${icon('sun')}Heute</span><b>${tl.length} ${tl.length === 1 ? 'Termin' : 'Termine'}</b><span class="gs">${tl.map(o => logo(o.e) + esc(o.e.title)).join(', ') || 'Ein freier Tag'}</span></button>
    <a class="g" href="#listen"><span class="gl">${icon('listen')}Listen</span><b>${openItems} offen</b><span class="gs">${esc(S.lists.filter(l => shown(l.cal)).map(l => l.name).join(', ') || 'Keine Listen')}</span></a>
    <a class="g" href="#umfragen"><span class="gl">${icon('umfragen')}Abstimmungen</span><b>${polls.length} offen</b><span class="gs">${mine ? `${mine} warten auf deine Stimme` : 'Alles abgestimmt'}</span></a>
   </div>`;
@@ -314,7 +317,7 @@ function monthEntry(g, i, days) {
   if (g.h) return `<span class="ev hol">${esc(g.h)}</span>`;
   const {e, date, end} = g.o, c = evColor(e), full = e.allDay || !e.startT || date !== end;
   const cls = (full ? ' full' : '') + (date < days[0] ? ' cutl' : '') + (end > days[6] ? ' cutr' : '');
-  return `<span class="ev${cls}" style="--c:${esc(c)};--on:${inkOn(c)};--n:${g.to - g.from + 1}">${full ? '' : `<span class="et">${esc(e.startT)} </span>`}${esc(e.title)}</span>`;
+  return `<span class="ev${cls}" style="--c:${esc(c)};--on:${inkOn(c)};--n:${g.to - g.from + 1}">${full ? '' : `<span class="et">${esc(e.startT)} </span>`}${logo(e)}${esc(e.title)}</span>`;
 }
 /* Ein Monatsblatt: Wochentage und 42 Tage */
 function monthGrid(c) {
@@ -480,7 +483,7 @@ $('#view').addEventListener('submit', ev => { const f = ev.target.closest('[data
 function resumeDraft(r) {
   if (dlg.open || !r || Date.now() - r.ts > 36e5 || !Draft.get(r.k)) return;
   const [kind, id] = r.k.split(':');
-  if (kind === 'item') { if (S.lists.some(l => l.id === id)) location.hash = 'listen'; }
+  if (kind === 'item') { if (S.lists.some(l => l.id === id)) { openLists.add(id); if (U.tab === 'listen') renderView(); else location.hash = 'listen'; } }
   else if (kind === 'list') { if (anyEdit()) listForm(); }
   else if (kind === 'event') { if (id === 'new') { if (anyEdit()) eventForm(null, r.d, true); } else { const e = S.events.find(x => x.id === id); if (e && canEdit(e.cal)) eventForm(e); } }
   else if (kind === 'evnote') { if (S.events.some(e => e.id === id)) showEvent(id, r.d); }
@@ -553,6 +556,7 @@ function eventForm(e, date, resumed) {
   const opt = (k, ic, t) => `<details class="opt-d"><summary>${icon(ic)}<span><b>${t}</b><small data-sum="${k}"></small></span><i aria-hidden="true"></i></summary>`;
   openDlg(edit ? 'Termin bearbeiten' : 'Neuer Termin', `<form id="ef">
   <label for="f-title">Was?</label><input id="f-title" required maxlength="200" value="${esc(e.title)}" placeholder="z. B. Kino mit den Kindern" ${edit ? '' : 'list="f-titles" autocomplete="off"'}>${edit ? '' : `<datalist id="f-titles">${titleTemplates(cs).map(x => `<option value="${esc(x.title)}">`).join('')}</datalist>`}
+  <label id="f-lgl">Logo <small>(optional)</small></label><div class="logos" role="group" aria-labelledby="f-lgl">${Object.entries(LOGOS).map(([k, [em, n]]) => `<button type="button" data-lg="${k}"><span aria-hidden="true">${em}</span>${n}</button>`).join('')}</div><input type="hidden" id="f-logo" value="${esc(e.logo || '')}">
   <label id="f-when">Wann?</label><div class="days3" role="group" aria-labelledby="f-when"><button type="button" data-dq="0">Heute</button><button type="button" data-dq="1">Morgen</button><label class="allday"><input type="checkbox" id="f-all" ${e.allDay ? 'checked' : ''}>Ganztägig</label></div>
   <div class="span"><label for="f-start">Anfang</label><input type="date" id="f-start" required value="${esc(e.start)}"><input type="time" id="f-st" value="${esc(e.startT)}" aria-label="Uhrzeit Anfang">
    <label for="f-end">Ende</label><input type="date" id="f-end" value="${esc(e.end || e.start)}"><input type="time" id="f-et" value="${esc(e.endT)}" aria-label="Uhrzeit Ende"></div>
@@ -579,6 +583,10 @@ function eventForm(e, date, resumed) {
     const V = {loc: [$('#f-loc').value.trim() || $('#f-addr').value.trim(), 'Mit Karte und Route'], rem: [$('#f-rem').value && REM[$('#f-rem').value], 'Zum Beispiel 1 Stunde vorher'], rec: [rec !== 'none' && REC[rec] + ($('#f-until').value ? ' bis ' + fmt($('#f-until').value) : ''), 'Zum Beispiel jede Woche'], more: [more, 'Alles Weitere']};
     for (const [k, [v, hint]] of Object.entries(V)) { const el = dlg.querySelector(`[data-sum="${k}"]`); el.textContent = v || hint; el.classList.toggle('set', !!v); }
   };
+  // Logo: antippen wählt aus, noch einmal antippen nimmt es wieder weg
+  const setLogo = k => { $('#f-logo').value = k; dlg.querySelectorAll('[data-lg]').forEach(b => { b.classList.toggle('on', b.dataset.lg === k); b.setAttribute('aria-pressed', b.dataset.lg === k); }); };
+  setLogo(e.logo || '');
+  dlg.querySelectorAll('[data-lg]').forEach(b => b.onclick = () => { setLogo($('#f-logo').value === b.dataset.lg ? '' : b.dataset.lg); $('#f-logo').dispatchEvent(new Event('change', {bubbles: true})); });
   // Anfang und Ende: Verschiebt sich der Anfang, wandert das Ende mit (len = Tage dazwischen)
   const gap = (a, b) => Math.round((parse(b) - parse(a)) / 864e5), when = () => ['f-start', 'f-end', 'f-st', 'f-et'].map(id => $('#' + id).value).join();
   let len = e.end > e.start ? gap(e.start, e.end) : 0, night = false;
@@ -618,6 +626,7 @@ function eventForm(e, date, resumed) {
       $('#f-loc').value = src.loc || ''; $('#f-addr').value = src.addr || '';
       if (!$('#f-desc').value.trim()) $('#f-desc').value = src.desc || '';
       $('#f-rem').value = src.remind || '';
+      if (src.logo) setLogo(src.logo);
       const col = dlg.querySelector(`[name=col][value="${CSS.escape(src.color || '')}"]`); if (col) col.checked = true;
       dlg.querySelectorAll('[name=pp]').forEach(i => { i.checked = (src.people || []).includes(i.value); });
       sums();
@@ -656,7 +665,7 @@ function eventForm(e, date, resumed) {
   $('#addPh').onclick = () => { $('#photoFile').onchange = async ev => { for (const f of ev.target.files) { try { const blob = await shrink(f); pendingPhotos.push({blob, url: URL.createObjectURL(blob)}); } catch (x) { toast(x.message); } } ev.target.value = ''; drawPh(); save(); }; $('#photoFile').click(); };
   // Entwurf: alle Angaben außer neu gewählten Fotos und Dokumenten (die passen nicht in den Gerätespeicher)
   const F = ['f-title', 'f-start', 'f-st', 'f-et', 'f-loc', 'f-addr', 'f-rem', 'f-rec', 'f-until', 'f-end', 'f-desc', 'f-cal'];
-  const vals = () => ({f: F.map(id => $('#' + id).value), all: $('#f-all').checked, pp: [...dlg.querySelectorAll('[name=pp]:checked')].map(i => i.value), col: dlg.querySelector('[name=col]:checked')?.value || ''});
+  const vals = () => ({f: F.map(id => $('#' + id).value), all: $('#f-all').checked, pp: [...dlg.querySelectorAll('[name=pp]:checked')].map(i => i.value), col: dlg.querySelector('[name=col]:checked')?.value || '', logo: $('#f-logo').value});
   const orig = JSON.stringify(vals()), d = Draft.get(key);
   let from = base;
   const save = () => {
@@ -672,6 +681,7 @@ function eventForm(e, date, resumed) {
     $('#f-all').checked = v.all; tm();
     dlg.querySelectorAll('[name=pp]').forEach(i => { i.checked = v.pp.includes(i.value); });
     dlg.querySelectorAll('[name=col]').forEach(i => { i.checked = i.value === v.col; });
+    setLogo(v.logo ?? (e.logo || ''));
     applied = v.f[0].trim().toLowerCase();
     if (!$('#f-end').value) $('#f-end').value = $('#f-start').value; // Entwurf ohne Ende
     readEnd(); if (!edit) overnight(); sums();
@@ -708,7 +718,7 @@ function eventForm(e, date, resumed) {
       if (error) toast(`„${d.name}“ konnte nicht hochgeladen werden: ` + errMsg(error)); else docs.push({path, name: d.name, size: d.size, type: d.type, by: S.me});
     }
     btn.textContent = 'Speichert …';
-    const data = {title: t, cal: cid, allDay, start: st, end: en, startT: allDay ? '' : $('#f-st').value, endT: allDay ? '' : $('#f-et').value, rec: $('#f-rec').value, until: $('#f-until').value, loc: $('#f-loc').value.trim(), addr: $('#f-addr').value.trim(), desc: $('#f-desc').value.trim(), people: [...dlg.querySelectorAll('[name=pp]:checked')].map(i => i.value), remind: $('#f-rem').value, color: dlg.querySelector('[name=col]:checked')?.value || '', photos: paths, docs, ex: edit ? e.ex : []};
+    const data = {title: t, cal: cid, allDay, start: st, end: en, startT: allDay ? '' : $('#f-st').value, endT: allDay ? '' : $('#f-et').value, rec: $('#f-rec').value, until: $('#f-until').value, loc: $('#f-loc').value.trim(), addr: $('#f-addr').value.trim(), desc: $('#f-desc').value.trim(), people: [...dlg.querySelectorAll('[name=pp]:checked')].map(i => i.value), remind: $('#f-rem').value, color: dlg.querySelector('[name=col]:checked')?.value || '', logo: $('#f-logo').value, photos: paths, docs, ex: edit ? e.ex : []};
     const removed = edit ? (e.photos || []).filter(p => !paths.includes(p)) : [];
     const removedDocs = edit ? (e.docs || []).filter(d => !docs.some(x => x.path === d.path)).map(d => d.path) : [];
     const ok = edit ? await run(sb.from('events').update(evToRow(data)).eq('id', id), 'Termin gespeichert')
@@ -735,7 +745,7 @@ function showEvent(id, date, keep) {
   const day = greet(date), time = timeText(e), span = endD !== date;
   const loc = e.loc || e.addr;
   openDlg('Termin', `
-  <div class="dt"><span class="stripe" style="background:${esc(evColor(e))}"></span><div><h3>${esc(e.title)}</h3><span>Kalender ${esc(c.name)}</span></div></div>
+  <div class="dt"><span class="stripe" style="background:${esc(evColor(e))}"></span><div><h3>${logo(e)}${esc(e.title)}</h3><span>Kalender ${esc(c.name)}</span></div></div>
   <div class="box">
    ${line('kalender', span ? esc(e.allDay || !e.startT ? 'Ganztägig' : spanText(e, date, endD)) : esc([day, time].filter(Boolean).join(', ') || 'Ganztägig'), span && !e.allDay && e.startT ? '' : esc(fDL.format(parse(date))) + (span ? ' bis ' + esc(fDL.format(parse(endD))) : ''))}
    ${rec ? line('rep', REC[e.rec], e.until ? 'bis ' + esc(fmt(e.until)) : '') : ''}
@@ -883,18 +893,20 @@ function parseIcs(txt, cid) {
 /* ---------- Listen ---------- */
 /* Abgehaktes steht unten unter „Erledigt“. Zugeklappte Bereiche merkt sich das Gerät. */
 const doneShut = () => LS.get('doneShut', []);
+/* Listen sind zugeklappt, bis man sie antippt. Aufgeklappte bleiben offen, bis die App neu startet. */
+const openLists = new Set();
 /* Gerade gesetzte Haken: eine Antwort, die vor dem Speichern abgefragt wurde, soll den Eintrag nicht zurückspringen lassen. */
 const ticks = new Map();
 function renderLists() {
   const ls = S.lists.filter(l => shown(l.cal));
   return `<div class="bar"><h2>Listen</h2>${anyEdit() ? `<button class="pri" id="newList">+ Neue Liste</button>` : ''}</div>
-  <div class="grid2">${ls.map(l => { const ed = canEdit(l.cal), todo = l.items.filter(i => !i.done), done = l.items.filter(i => i.done);
+  <div class="grid2 lists">${ls.map(l => { const ed = canEdit(l.cal), todo = l.items.filter(i => !i.done), done = l.items.filter(i => i.done);
    const row = i => `<div class="li ${i.done ? 'done' : ''}"><input type="checkbox" id="i-${esc(i.id)}" data-l="${esc(l.id)}" data-i="${esc(i.id)}" ${i.done ? 'checked' : ''} ${ed ? '' : 'disabled'}><span><label for="i-${esc(i.id)}" style="display:inline;margin:0;font-weight:500;font-size:16px">${esc(i.text)}</label></span>${ed ? `<button class="x" data-di="${esc(i.id)}" data-l="${esc(l.id)}" aria-label="Eintrag löschen">✕</button>` : ''}</div>`;
-   return `<div class="card"><h3><span class="dot" style="background:${esc(cal(l.cal).color)}"></span><span style="flex:1">${esc(l.name)}</span><span class="tag">${todo.length} offen</span></h3>
+   return `<details class="card lst" data-list="${esc(l.id)}" ${openLists.has(l.id) ? 'open' : ''}><summary><h3><span class="dot" style="background:${esc(cal(l.cal).color)}"></span><span class="ln">${esc(l.name)}</span><span class="tag">${todo.length} offen</span><span class="chev" aria-hidden="true">›</span></h3></summary>
    ${todo.map(row).join('') || `<p class="empty">${done.length ? 'Alles erledigt.' : 'Noch leer.'}</p>`}
    ${ed ? `<form class="row" data-add="${esc(l.id)}"><input maxlength="300" placeholder="Neuer Eintrag" aria-label="Neuer Eintrag in ${esc(l.name)}"><button class="pri">+</button></form>` : ''}
    ${done.length ? `<details class="donel" data-done="${esc(l.id)}" ${doneShut().includes(l.id) ? '' : 'open'}><summary>Erledigt (${done.length})</summary>${done.map(row).join('')}</details>` : ''}
-   ${ed ? `<div class="btnrow"><button class="sec" data-clear="${esc(l.id)}">Erledigte entfernen</button><button class="sec" data-cl="${esc(l.id)}">Kopieren</button><button class="dan" data-dl="${esc(l.id)}">Liste löschen</button></div>` : ''}</div>`; }).join('') || '<p class="empty">Noch keine Listen.</p>'}</div>`;
+   ${ed ? `<div class="btnrow"><button class="sec" data-clear="${esc(l.id)}">Erledigte entfernen</button><button class="sec" data-cl="${esc(l.id)}">Kopieren</button><button class="dan" data-dl="${esc(l.id)}">Liste löschen</button></div>` : ''}</details>`; }).join('') || '<p class="empty">Noch keine Listen.</p>'}</div>`;
 }
 function bindLists() {
   const v = $('#view'), L = id => S.lists.find(x => x.id === id);
@@ -910,6 +922,7 @@ function bindLists() {
       const cur = L(l.id)?.items.find(x => x.id === i.id); if (cur) { cur.done = !on; render(); }
     }
   });
+  v.querySelectorAll('[data-list]').forEach(d => d.ontoggle = () => { if (d.open) openLists.add(d.dataset.list); else openLists.delete(d.dataset.list); });
   v.querySelectorAll('[data-done]').forEach(d => d.ontoggle = () => { const r = doneShut().filter(x => x !== d.dataset.done); LS.set('doneShut', d.open ? r : [...r, d.dataset.done]); });
   v.querySelectorAll('[data-di]').forEach(b => b.onclick = async () => { const l = L(b.dataset.l), i = l.items.find(x => x.id === b.dataset.di); l.items = l.items.filter(x => x !== i); render(); if (await run(sb.from('list_items').delete().eq('id', i.id))) toast('Eintrag gelöscht', () => run(sb.from('list_items').insert({id: i.id, list_id: l.id, text: i.text, done: i.done}))); });
   v.querySelectorAll('[data-add]').forEach(f => f.onsubmit = async ev => { ev.preventDefault(); const inp = f.querySelector('input'), t = inp.value.trim(); if (!t) return; const l = L(f.dataset.add); inp.value = ''; l.items.push({id: uuid(), text: t, done: false}); render(); setTimeout(() => $(`[data-add="${l.id}"] input`)?.focus(), 0); if (await run(sb.from('list_items').insert({list_id: l.id, text: t}))) act(l.cal, `hat „${t}“ zu „${l.name}“ hinzugefügt`); });
@@ -921,7 +934,7 @@ function bindLists() {
 function listForm() {
   const cs = myCals().filter(c => canEdit(c.id));
   openDlg('Neue Liste', `<label for="nl-n">Name</label><input id="nl-n" maxlength="80" placeholder="z. B. Einkaufsliste, To-dos Umzug"><label for="nl-c">Kalender</label><select id="nl-c">${cs.map(c => `<option value="${esc(c.id)}" ${c.id === active ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>`, `<button class="sec" data-close>Abbrechen</button><button class="pri" id="nl-s">Anlegen</button>`);
-  $('#nl-s').onclick = async () => { const n = $('#nl-n').value.trim(); if (!n) return; const cid = $('#nl-c').value; if (await run(sb.from('lists').insert({calendar_id: cid, name: n}), 'Liste angelegt')) { Draft.del('list:new'); act(cid, `hat die Liste „${n}“ angelegt`); dlg.close(); } };
+  $('#nl-s').onclick = async () => { const n = $('#nl-n').value.trim(); if (!n) return; const cid = $('#nl-c').value, id = uuid(); openLists.add(id); if (await run(sb.from('lists').insert({id, calendar_id: cid, name: n}), 'Liste angelegt')) { Draft.del('list:new'); act(cid, `hat die Liste „${n}“ angelegt`); dlg.close(); } };
   formDraft('list:new', ['nl-n', 'nl-c']);
 }
 
