@@ -130,6 +130,10 @@ svg.i{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .li{display:flex;gap:10px;align-items:center;padding:4px 0;border-bottom:1px solid var(--line)}
 .li input[type=checkbox]{width:22px;height:22px;min-height:0;flex:none;accent-color:var(--acc)}
 .li{flex-wrap:wrap}.li>span:not(.av):not(.tag){flex:1 1 140px}.li.done span{text-decoration:line-through;color:var(--mut)}
+.lists{align-items:start}.lst{padding:0 16px}.lst[open]{padding-bottom:16px}
+.lst>summary{list-style:none;cursor:pointer;margin:0 -16px;padding:0 16px;border-radius:20px}.lst>summary::-webkit-details-marker{display:none}
+.lst>summary h3{margin:0;min-height:60px}.lst .ln{flex:1;min-width:0;overflow-wrap:anywhere}.lst .tag{flex:none}
+.lst .chev{color:var(--mut);font-size:26px;line-height:1;width:20px;text-align:center;transform:rotate(90deg)}.lst[open]>summary .chev{transform:rotate(-90deg)}
 .donel{margin-top:14px}.donel summary{cursor:pointer;font-weight:700;color:var(--mut);padding:10px 0}
 .x{min-height:36px;padding:0 10px;color:var(--mut)}
 .row{display:flex;gap:8px;margin-top:10px}.row input{flex:1}
