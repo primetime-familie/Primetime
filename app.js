@@ -190,6 +190,8 @@ function occ(from, to, all) {
   return out.sort((a, b) => a.date.localeCompare(b.date) || (b.e.allDay - a.e.allDay) || (a.e.startT || '').localeCompare(b.e.startT || ''));
 }
 const onDay = (list, d) => list.filter(o => o.date <= d && o.end >= d);
+/* Mehrtägig: „Sa., 2. Jan., 10:00 bis Mo., 4. Jan., 18:00 Uhr“ */
+const spanText = (e, a, b) => { const t = x => !e.allDay && e.startT && x ? ', ' + x : ''; return `${fmt(a)}${t(e.startT)} bis ${fmt(b)}${t(e.endT)}${t(e.endT || e.startT) ? ' Uhr' : ''}`; };
 function timeText(e) { if (e.allDay) return 'Ganztägig'; let t = e.startT || ''; if (e.endT) t += ' – ' + e.endT; return t ? t + ' Uhr' : ''; }
 
 /* ---------- Feiertage ---------- */
@@ -261,9 +263,9 @@ function shift(n) {
 function weekStart(s) { const d = parse(s); return addDays(d, -((d.getDay() + 6) % 7)); }
 function evItem(o) {
   const e = o.e, c = cal(e.cal);
-  const multi = o.date !== o.end ? `${fmt(o.date)} bis ${fmt(o.end)}` : '';
+  const multi = o.date !== o.end ? spanText(e, o.date, o.end) : '';
   const info = [multi, e.loc || e.addr, active === 'all' ? c.name : '', e.rec && e.rec !== 'none' ? REC[e.rec] : '', e.comments.length ? e.comments.length + ' Kommentar' + (e.comments.length > 1 ? 'e' : '') : ''].filter(Boolean).join(' · ');
-  return `<button class="item" data-ev="${esc(e.id)}" data-d="${esc(o.date)}"><span class="stripe" style="background:${esc(evColor(e))}"></span><span class="when">${e.allDay || !e.startT ? 'Ganz-<br>tägig' : esc(e.startT) + (e.endT ? `<br><span style="font-weight:500">${esc(e.endT)}</span>` : '')}</span><div style="flex:1"><div class="t">${logo(e)}${esc(e.title)}</div><div class="s">${esc(info)}</div></div><div class="avs">${e.people.slice(0, 4).map(p => av(p, 26)).join('')}</div></button>`;
+  return `<button class="item" data-ev="${esc(e.id)}" data-d="${esc(o.date)}"><span class="stripe" style="background:${esc(evColor(e))}"></span><span class="when">${e.allDay || !e.startT ? 'Ganz-<br>tägig' : esc(e.startT) + (e.endT && !multi ? `<br><span style="font-weight:500">${esc(e.endT)}</span>` : '')}</span><div style="flex:1"><div class="t">${logo(e)}${esc(e.title)}</div><div class="s">${esc(info)}</div></div><div class="avs">${e.people.slice(0, 4).map(p => av(p, 26)).join('')}</div></button>`;
 }
 function agenda(d) {
   const list = onDay(occ(d, d), d), h = hol(d);
@@ -275,7 +277,7 @@ function upcoming() {
 }
 function glance() {
   const t = today(), tl = onDay(occ(t, t), t);
-  const nx = occ(t, rel(120)).find(o => o.date > t || (o.date === t && !o.e.allDay && (o.e.endT || o.e.startT || '99') > nowHM()));
+  const nx = occ(t, rel(120)).find(o => o.date > t || (o.date === t && !o.e.allDay && (o.end > t || (o.e.endT || o.e.startT || '99') > nowHM())));
   const openItems = S.lists.filter(l => shown(l.cal)).reduce((n, l) => n + l.items.filter(i => !i.done).length, 0);
   const polls = S.polls.filter(p => shown(p.cal) && !p.closed), mine = polls.filter(p => !p.options.some(o => o.votes.includes(S.me))).length;
   const nxWhen = nx ? (nx.date === t ? 'Heute' : nx.date === rel(1) ? 'Morgen' : fmt(nx.date)) + (nx.e.allDay || !nx.e.startT ? '' : ', ' + nx.e.startT + ' Uhr') : '';
@@ -555,9 +557,10 @@ function eventForm(e, date, resumed) {
   openDlg(edit ? 'Termin bearbeiten' : 'Neuer Termin', `<form id="ef">
   <label for="f-title">Was?</label><input id="f-title" required maxlength="200" value="${esc(e.title)}" placeholder="z. B. Kino mit den Kindern" ${edit ? '' : 'list="f-titles" autocomplete="off"'}>${edit ? '' : `<datalist id="f-titles">${titleTemplates(cs).map(x => `<option value="${esc(x.title)}">`).join('')}</datalist>`}
   <label id="f-lgl">Logo <small>(optional)</small></label><div class="logos" role="group" aria-labelledby="f-lgl">${Object.entries(LOGOS).map(([k, [em, n]]) => `<button type="button" data-lg="${k}"><span aria-hidden="true">${em}</span>${n}</button>`).join('')}</div><input type="hidden" id="f-logo" value="${esc(e.logo || '')}">
-  <label id="f-when">Wann?</label><div class="days3" role="group" aria-labelledby="f-when"><button type="button" data-dq="0">Heute</button><button type="button" data-dq="1">Morgen</button><button type="button" data-dq="x">Anderer Tag</button></div>
-  <input type="date" id="f-start" required value="${esc(e.start)}" aria-label="Datum">
-  <div class="times"><div class="tm"><input type="time" id="f-st" value="${esc(e.startT)}" aria-label="Uhrzeit von"><span>bis</span><input type="time" id="f-et" value="${esc(e.endT)}" aria-label="Uhrzeit bis"></div><label class="allday"><input type="checkbox" id="f-all" ${e.allDay ? 'checked' : ''}>Ganztägig</label></div>
+  <label id="f-when">Wann?</label><div class="days3" role="group" aria-labelledby="f-when"><button type="button" data-dq="0">Heute</button><button type="button" data-dq="1">Morgen</button><label class="allday"><input type="checkbox" id="f-all" ${e.allDay ? 'checked' : ''}>Ganztägig</label></div>
+  <div class="span"><label for="f-start">Anfang</label><input type="date" id="f-start" required value="${esc(e.start)}"><input type="time" id="f-st" value="${esc(e.startT)}" aria-label="Uhrzeit Anfang">
+   <label for="f-end">Ende</label><input type="date" id="f-end" value="${esc(e.end || e.start)}"><input type="time" id="f-et" value="${esc(e.endT)}" aria-label="Uhrzeit Ende"></div>
+  <p class="err" id="f-err" role="alert" hidden></p>
   <label>Wer ist dabei?</label><div class="ppl" id="f-ppl">${mem(e.cal)}</div>
   <label for="f-cal">Kalender</label><select id="f-cal" ${lockCal ? 'disabled' : ''}>${cs.map(c => `<option value="${esc(c.id)}" ${c.id === e.cal ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>${lockCal ? '<p class="hint">Termine mit Fotos oder Dokumenten bleiben in ihrem Kalender.</p>' : ''}
   <label class="opth">Nur wenn du es brauchst</label>
@@ -567,7 +570,6 @@ function eventForm(e, date, resumed) {
    <p class="hint">Mit Adresse lassen sich Karte und Route direkt aus dem Termin öffnen.</p></details>
   ${opt('rem', 'aktivitaet', 'Erinnerung')}<select id="f-rem" aria-label="Erinnerung">${Object.entries(REM).map(([k, n]) => `<option value="${k}" ${k === (e.remind || '') ? 'selected' : ''}>${n}</option>`).join('')}</select></details>
   ${opt('rec', 'rep', 'Wiederholen')}<div class="two"><div><label for="f-rec">Wie oft?</label><select id="f-rec">${Object.entries(REC).map(([k, n]) => `<option value="${k}" ${k === (e.rec || 'none') ? 'selected' : ''}>${n}</option>`).join('')}</select></div><div><label for="f-until">Bis (optional)</label><input type="date" id="f-until" value="${esc(e.until)}"></div></div></details>
-  ${opt('end', 'kalender', 'Mehrere Tage')}<label for="f-end">Letzter Tag</label><input type="date" id="f-end" value="${esc(e.end)}"></details>
   ${opt('more', 'notizen', 'Beschreibung, Fotos, Dokumente, Farbe')}<label for="f-desc">Beschreibung</label><textarea id="f-desc" maxlength="5000" placeholder="Was sollte man wissen?">${esc(e.desc)}</textarea>
    <label>Fotos</label><div class="photos" id="f-ph"></div><button type="button" class="sec" id="addPh" style="margin-top:8px">+ Fotos hinzufügen</button>
    <label>Dokumente</label><div id="f-docs"></div><button type="button" class="sec" id="addDoc" style="margin-top:8px">+ Dokument hinzufügen</button><p class="hint">PDF, Word, Excel, PowerPoint oder Text, bis 10 MB pro Datei.</p>
@@ -576,33 +578,39 @@ function eventForm(e, date, resumed) {
   // Eingeklappte Angaben zeigen, was schon eingetragen ist
   const sums = () => {
     if (!$('#ef')) return;
-    const rec = $('#f-rec').value, end = $('#f-end').value, st = $('#f-start').value;
+    const rec = $('#f-rec').value;
     const more = [$('#f-desc').value.trim() && 'Beschreibung', pendingPhotos.length && `${pendingPhotos.length} Foto${pendingPhotos.length > 1 ? 's' : ''}`, pendingDocs.length && `${pendingDocs.length} Dokument${pendingDocs.length > 1 ? 'e' : ''}`, dlg.querySelector('[name=col]:checked')?.value && 'eigene Farbe'].filter(Boolean).join(', ');
-    const V = {loc: [$('#f-loc').value.trim() || $('#f-addr').value.trim(), 'Mit Karte und Route'], rem: [$('#f-rem').value && REM[$('#f-rem').value], 'Zum Beispiel 1 Stunde vorher'], rec: [rec !== 'none' && REC[rec] + ($('#f-until').value ? ' bis ' + fmt($('#f-until').value) : ''), 'Zum Beispiel jede Woche'], end: [end && end > st && 'bis ' + fmt(end), 'Zum Beispiel für Urlaub'], more: [more, 'Alles Weitere']};
+    const V = {loc: [$('#f-loc').value.trim() || $('#f-addr').value.trim(), 'Mit Karte und Route'], rem: [$('#f-rem').value && REM[$('#f-rem').value], 'Zum Beispiel 1 Stunde vorher'], rec: [rec !== 'none' && REC[rec] + ($('#f-until').value ? ' bis ' + fmt($('#f-until').value) : ''), 'Zum Beispiel jede Woche'], more: [more, 'Alles Weitere']};
     for (const [k, [v, hint]] of Object.entries(V)) { const el = dlg.querySelector(`[data-sum="${k}"]`); el.textContent = v || hint; el.classList.toggle('set', !!v); }
   };
   // Logo: antippen wählt aus, noch einmal antippen nimmt es wieder weg
   const setLogo = k => { $('#f-logo').value = k; dlg.querySelectorAll('[data-lg]').forEach(b => { b.classList.toggle('on', b.dataset.lg === k); b.setAttribute('aria-pressed', b.dataset.lg === k); }); };
   setLogo(e.logo || '');
   dlg.querySelectorAll('[data-lg]').forEach(b => b.onclick = () => { setLogo($('#f-logo').value === b.dataset.lg ? '' : b.dataset.lg); $('#f-logo').dispatchEvent(new Event('change', {bubbles: true})); });
-  // Heute / Morgen / Anderer Tag: das Datumsfeld erscheint nur bei einem anderen Tag
-  let other = false;
+  // Anfang und Ende: Verschiebt sich der Anfang, wandert das Ende mit (len = Tage dazwischen)
+  const gap = (a, b) => Math.round((parse(b) - parse(a)) / 864e5), when = () => ['f-start', 'f-end', 'f-st', 'f-et'].map(id => $('#' + id).value).join();
+  let len = e.end > e.start ? gap(e.start, e.end) : 0, night = false;
   const days = () => {
-    const v = $('#f-start').value, k = other ? 'x' : v === today() ? '0' : v === rel(1) ? '1' : 'x';
-    dlg.querySelectorAll('[data-dq]').forEach(b => { b.classList.toggle('on', b.dataset.dq === k); b.setAttribute('aria-pressed', b.dataset.dq === k); });
-    $('#f-start').hidden = k !== 'x';
+    const v = $('#f-start').value;
+    dlg.querySelectorAll('[data-dq]').forEach(b => { const on = v === rel(+b.dataset.dq); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+    $('#f-end').min = v; $('#f-until').min = v; $('#f-err').hidden = true;
   };
-  dlg.querySelectorAll('[data-dq]').forEach(b => b.onclick = () => {
-    other = b.dataset.dq === 'x';
-    if (!other) { $('#f-start').value = rel(+b.dataset.dq); mins(); }
-    days(); sums();
-    if (other) { $('#f-start').focus(); try { $('#f-start').showPicker(); } catch (x) {} }
-  });
+  const putEnd = () => { const v = $('#f-start').value; if (v >= '1900') $('#f-end').value = ymd(addDays(parse(v), len)); days(); };
+  // Endet ein eintägiger Termin früher, als er anfängt (22 bis 6 Uhr), ist der nächste Tag gemeint
+  const overnight = () => {
+    const st = $('#f-st').value, et = $('#f-et').value, late = !$('#f-all').checked && !!st && !!et && et < st;
+    if (late && !len) { len = 1; night = true; putEnd(); } else if (!late && night) { len = 0; night = false; putEnd(); }
+    $('#f-err').hidden = true;
+  };
+  const readEnd = () => { const a = $('#f-start').value, b = $('#f-end').value; night = false; if (a && b >= a) len = gap(a, b); days(); };
+  for (const t of ['input', 'change']) {
+    $('#f-start').addEventListener(t, putEnd); $('#f-end').addEventListener(t, readEnd);
+    $('#f-st').addEventListener(t, overnight); $('#f-et').addEventListener(t, overnight);
+  }
+  dlg.querySelectorAll('[data-dq]').forEach(b => b.onclick = () => { $('#f-start').value = rel(+b.dataset.dq); putEnd(); });
   $('#ef').addEventListener('input', sums); $('#ef').addEventListener('change', sums);
-  const tm = () => dlg.querySelectorAll('.tm').forEach(x => x.hidden = $('#f-all').checked); tm();
-  // Datumsauswahl: Ende und „Bis“ nie vor dem Beginn
-  const mins = () => { const v = $('#f-start').value; $('#f-end').min = v; $('#f-until').min = v; }; mins(); days(); sums();
-  $('#f-start').addEventListener('change', mins);
+  const tm = () => { const on = $('#f-all').checked; $('#f-st').hidden = $('#f-et').hidden = on; $('.span').classList.toggle('nt', on); }; tm(); days(); sums();
+  const when0 = when();
   let applied = '';
   if (!edit) {
     // Gleicher Name wie ein früherer Termin → Uhrzeit, Ort, Personen usw. übernehmen (Datum bleibt)
@@ -610,12 +618,11 @@ function eventForm(e, date, resumed) {
       const t = $('#f-title').value.trim().toLowerCase(); if (!t || t === applied) return;
       const src = titleTemplates(cs).find(x => x.title.toLowerCase() === t); if (!src) return;
       applied = t;
-      const st = $('#f-start').value || newDay();
+      if (!$('#f-start').value) $('#f-start').value = newDay();
       if (src.cal !== $('#f-cal').value && cs.some(c => c.id === src.cal)) { $('#f-cal').value = src.cal; $('#f-cal').onchange(); }
       $('#f-all').checked = !!src.allDay; tm();
       $('#f-st').value = src.allDay ? '' : (src.startT || ''); $('#f-et').value = src.allDay ? '' : (src.endT || '');
-      const dur = src.end ? Math.round((parse(src.end) - parse(src.start)) / 864e5) : 0;
-      $('#f-end').value = dur > 0 ? ymd(addDays(parse(st), dur)) : '';
+      len = src.end > src.start ? gap(src.start, src.end) : 0; night = false; putEnd(); overnight();
       $('#f-loc').value = src.loc || ''; $('#f-addr').value = src.addr || '';
       if (!$('#f-desc').value.trim()) $('#f-desc').value = src.desc || '';
       $('#f-rem').value = src.remind || '';
@@ -628,7 +635,7 @@ function eventForm(e, date, resumed) {
     $('#f-title').addEventListener('change', fill);
     $('#f-title').addEventListener('input', () => { if (titleTemplates(cs).some(x => x.title === $('#f-title').value.trim())) fill(); });
   }
-  $('#f-all').onchange = tm;
+  $('#f-all').onchange = () => { tm(); overnight(); };
   $('#f-cal').onchange = () => { e.people = [...dlg.querySelectorAll('[name=pp]:checked')].map(i => i.value); $('#f-ppl').innerHTML = mem($('#f-cal').value); };
   const drawPh = async () => {
     const box = $('#f-ph'); if (!box) return;
@@ -676,7 +683,8 @@ function eventForm(e, date, resumed) {
     dlg.querySelectorAll('[name=col]').forEach(i => { i.checked = i.value === v.col; });
     setLogo(v.logo ?? (e.logo || ''));
     applied = v.f[0].trim().toLowerCase();
-    mins(); days(); sums();
+    if (!$('#f-end').value) $('#f-end').value = $('#f-start').value; // Entwurf ohne Ende
+    readEnd(); if (!edit) overnight(); sums();
     draftNote(edit && d.base !== base && 'Der Termin', v.files && 'Neu gewählte Fotos und Dokumente bitte noch einmal hinzufügen.');
   }
   $('#ef').addEventListener('input', save); $('#ef').addEventListener('change', save);
@@ -685,8 +693,14 @@ function eventForm(e, date, resumed) {
   $('#saveEv').onclick = async () => {
     const t = $('#f-title').value.trim(); if (!t) { $('#f-title').focus(); toast('Bitte einen Titel eingeben.'); return; }
     const st = $('#f-start').value; if (!st) { toast('Bitte ein Datum wählen.'); return; }
-    let en = $('#f-end').value; if (en && en < st) en = st; if (en === st) en = '';
-    const allDay = $('#f-all').checked, cid = lockCal ? e.cal : $('#f-cal').value, id = edit ? e.id : uuid();
+    let en = $('#f-end').value || st;
+    const allDay = $('#f-all').checked, t1 = $('#f-st').value, t2 = $('#f-et').value;
+    // Unveränderte ältere Termine bleiben, wie sie sind
+    if (en < st || (en === st && !allDay && t1 && t2 && t2 < t1 && !(edit && when() === when0))) {
+      const m = $('#f-err'); m.textContent = 'Das Ende liegt vor dem Anfang. Bitte Datum oder Uhrzeit anpassen.'; m.hidden = false; $('#f-end').focus(); m.scrollIntoView({block: 'nearest'}); return;
+    }
+    if (en === st) en = '';
+    const cid = lockCal ? e.cal : $('#f-cal').value, id = edit ? e.id : uuid();
     const btn = $('#saveEv'); btn.disabled = true; btn.textContent = 'Speichert …';
     const paths = [];
     for (const p of pendingPhotos) {
@@ -733,7 +747,7 @@ function showEvent(id, date, keep) {
   openDlg('Termin', `
   <div class="dt"><span class="stripe" style="background:${esc(evColor(e))}"></span><div><h3>${logo(e)}${esc(e.title)}</h3><span>Kalender ${esc(c.name)}</span></div></div>
   <div class="box">
-   ${line('kalender', span ? esc(time || 'Mehrere Tage') : esc([day, time].filter(Boolean).join(', ') || 'Ganztägig'), esc(fDL.format(parse(date))) + (span ? ' bis ' + esc(fDL.format(parse(endD))) : ''))}
+   ${line('kalender', span ? esc(e.allDay || !e.startT ? 'Ganztägig' : spanText(e, date, endD)) : esc([day, time].filter(Boolean).join(', ') || 'Ganztägig'), span && !e.allDay && e.startT ? '' : esc(fDL.format(parse(date))) + (span ? ' bis ' + esc(fDL.format(parse(endD))) : ''))}
    ${rec ? line('rep', REC[e.rec], e.until ? 'bis ' + esc(fmt(e.until)) : '') : ''}
    ${loc ? line('pin', esc(loc), e.loc && e.addr ? esc(e.addr) : '', mapLinks(mapQ(e))) : ''}
    ${e.remind !== '' && e.remind != null ? line('aktivitaet', 'Erinnerung', REM[e.remind]) : ''}

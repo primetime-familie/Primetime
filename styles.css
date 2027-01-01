@@ -269,8 +269,11 @@ a.doc:hover{border-color:var(--acc)}
 /* Kurzes Terminformular */
 .days3{display:flex;gap:8px;flex-wrap:wrap}.days3 button,.allday{background:var(--card);border:1.5px solid var(--line);font-weight:600;padding:0 13px;border-radius:12px}
 .days3 .on{background:var(--acc);border-color:var(--acc);color:#fff}
-#f-start{margin-top:8px}
-.times{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.tm{display:flex;align-items:center;gap:8px;flex:1 1 210px}.tm input{padding:10px 8px}.tm span{flex:none}
+.span{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(92px,auto);align-items:center;gap:8px;margin-top:8px}.span.nt{grid-template-columns:auto minmax(0,1fr)}
+.span label{margin:0;font-size:16px}.span input{position:relative;min-width:0;padding:10px 8px}
+/* Ohne Symbol passt das ganze Datum aufs Handy; Antippen öffnet die Auswahl überall im Feld */
+@media (max-width:899px){.span input::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:auto;height:auto;margin:0;padding:0;opacity:0}}
+.err{margin:8px 0 0;font-weight:700;color:light-dark(#b3261e,#ffb4ab)}
 .allday{display:flex;align-items:center;gap:8px;margin:0;min-height:46px;font-size:16px;cursor:pointer}.allday input{width:20px;height:20px;min-height:0;accent-color:var(--acc)}
 #ef>label{font-size:16px;margin:16px 0 6px}#ef>.opth{color:var(--mut);margin-top:20px}
 .opt-d+.opt-d{border-top:1px solid var(--line)}.opt-d[open]{padding-bottom:14px}

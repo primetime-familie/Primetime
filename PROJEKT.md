@@ -33,6 +33,9 @@ Listen sind zugeklappt und zeigen nur Name und Zahl der offenen Einträge; Antip
 Neustart der App, neue Listen sind gleich offen).
 In Listen rutscht Abgehaktes nach unten in den Bereich „Erledigt“ (auf- und zuklappbar, pro Gerät gemerkt).
 
+**Termin anlegen:** Anfang und Ende haben je Datum und Uhrzeit. Verschiebt man den Anfang, wandert das Ende mit. Liegt die Endzeit am
+selben Tag vor der Anfangszeit (22 bis 6 Uhr), springt das Ende auf den nächsten Tag.
+
 **Logos:** Jeder Termin kann ein Emoji-Logo haben (`LOGOS` in `app.js`, Spalte `events.logo`). Es steht überall links neben
 dem Namen. Ein neues Logo braucht einen Eintrag in `LOGOS` und im Check `events_logo_check` (erst Datenbank, dann App).
 
