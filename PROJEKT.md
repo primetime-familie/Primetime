@@ -29,6 +29,8 @@ die Terminnamen direkt in den Tagen (mehrtägige als durchgehender Balken, höch
 wechselt man durch Wischen nach links oder rechts (oder mit den Pfeilen). Das Menü hat
 drei Punkte: Kalender, Listen, Mehr. „Neues“ öffnet die Glocke (Zahl = ungelesen, pro Gerät gemerkt). Ein
 Termin öffnet sich als ganze Seite. Am PC bleibt die Seitenleiste mit allen Bereichen.
+Listen sind zugeklappt und zeigen nur Name und Zahl der offenen Einträge; Antippen klappt sie zum Bearbeiten auf (bis zum
+Neustart der App, neue Listen sind gleich offen).
 In Listen rutscht Abgehaktes nach unten in den Bereich „Erledigt“ (auf- und zuklappbar, pro Gerät gemerkt).
 
 **Rechte:** Admins und Mitglieder dürfen jede Liste in ihrem Kalender löschen. Wer den Kalender angelegt hat und dort

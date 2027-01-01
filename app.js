@@ -478,7 +478,7 @@ $('#view').addEventListener('submit', ev => { const f = ev.target.closest('[data
 function resumeDraft(r) {
   if (dlg.open || !r || Date.now() - r.ts > 36e5 || !Draft.get(r.k)) return;
   const [kind, id] = r.k.split(':');
-  if (kind === 'item') { if (S.lists.some(l => l.id === id)) location.hash = 'listen'; }
+  if (kind === 'item') { if (S.lists.some(l => l.id === id)) { openLists.add(id); if (U.tab === 'listen') renderView(); else location.hash = 'listen'; } }
   else if (kind === 'list') { if (anyEdit()) listForm(); }
   else if (kind === 'event') { if (id === 'new') { if (anyEdit()) eventForm(null, r.d, true); } else { const e = S.events.find(x => x.id === id); if (e && canEdit(e.cal)) eventForm(e); } }
   else if (kind === 'evnote') { if (S.events.some(e => e.id === id)) showEvent(id, r.d); }
@@ -869,18 +869,20 @@ function parseIcs(txt, cid) {
 /* ---------- Listen ---------- */
 /* Abgehaktes steht unten unter „Erledigt“. Zugeklappte Bereiche merkt sich das Gerät. */
 const doneShut = () => LS.get('doneShut', []);
+/* Listen sind zugeklappt, bis man sie antippt. Aufgeklappte bleiben offen, bis die App neu startet. */
+const openLists = new Set();
 /* Gerade gesetzte Haken: eine Antwort, die vor dem Speichern abgefragt wurde, soll den Eintrag nicht zurückspringen lassen. */
 const ticks = new Map();
 function renderLists() {
   const ls = S.lists.filter(l => shown(l.cal));
   return `<div class="bar"><h2>Listen</h2>${anyEdit() ? `<button class="pri" id="newList">+ Neue Liste</button>` : ''}</div>
-  <div class="grid2">${ls.map(l => { const ed = canEdit(l.cal), todo = l.items.filter(i => !i.done), done = l.items.filter(i => i.done);
+  <div class="grid2 lists">${ls.map(l => { const ed = canEdit(l.cal), todo = l.items.filter(i => !i.done), done = l.items.filter(i => i.done);
    const row = i => `<div class="li ${i.done ? 'done' : ''}"><input type="checkbox" id="i-${esc(i.id)}" data-l="${esc(l.id)}" data-i="${esc(i.id)}" ${i.done ? 'checked' : ''} ${ed ? '' : 'disabled'}><span><label for="i-${esc(i.id)}" style="display:inline;margin:0;font-weight:500;font-size:16px">${esc(i.text)}</label></span>${ed ? `<button class="x" data-di="${esc(i.id)}" data-l="${esc(l.id)}" aria-label="Eintrag löschen">✕</button>` : ''}</div>`;
-   return `<div class="card"><h3><span class="dot" style="background:${esc(cal(l.cal).color)}"></span><span style="flex:1">${esc(l.name)}</span><span class="tag">${todo.length} offen</span></h3>
+   return `<details class="card lst" data-list="${esc(l.id)}" ${openLists.has(l.id) ? 'open' : ''}><summary><h3><span class="dot" style="background:${esc(cal(l.cal).color)}"></span><span class="ln">${esc(l.name)}</span><span class="tag">${todo.length} offen</span><span class="chev" aria-hidden="true">›</span></h3></summary>
    ${todo.map(row).join('') || `<p class="empty">${done.length ? 'Alles erledigt.' : 'Noch leer.'}</p>`}
    ${ed ? `<form class="row" data-add="${esc(l.id)}"><input maxlength="300" placeholder="Neuer Eintrag" aria-label="Neuer Eintrag in ${esc(l.name)}"><button class="pri">+</button></form>` : ''}
    ${done.length ? `<details class="donel" data-done="${esc(l.id)}" ${doneShut().includes(l.id) ? '' : 'open'}><summary>Erledigt (${done.length})</summary>${done.map(row).join('')}</details>` : ''}
-   ${ed ? `<div class="btnrow"><button class="sec" data-clear="${esc(l.id)}">Erledigte entfernen</button><button class="sec" data-cl="${esc(l.id)}">Kopieren</button><button class="dan" data-dl="${esc(l.id)}">Liste löschen</button></div>` : ''}</div>`; }).join('') || '<p class="empty">Noch keine Listen.</p>'}</div>`;
+   ${ed ? `<div class="btnrow"><button class="sec" data-clear="${esc(l.id)}">Erledigte entfernen</button><button class="sec" data-cl="${esc(l.id)}">Kopieren</button><button class="dan" data-dl="${esc(l.id)}">Liste löschen</button></div>` : ''}</details>`; }).join('') || '<p class="empty">Noch keine Listen.</p>'}</div>`;
 }
 function bindLists() {
   const v = $('#view'), L = id => S.lists.find(x => x.id === id);
@@ -896,6 +898,7 @@ function bindLists() {
       const cur = L(l.id)?.items.find(x => x.id === i.id); if (cur) { cur.done = !on; render(); }
     }
   });
+  v.querySelectorAll('[data-list]').forEach(d => d.ontoggle = () => { if (d.open) openLists.add(d.dataset.list); else openLists.delete(d.dataset.list); });
   v.querySelectorAll('[data-done]').forEach(d => d.ontoggle = () => { const r = doneShut().filter(x => x !== d.dataset.done); LS.set('doneShut', d.open ? r : [...r, d.dataset.done]); });
   v.querySelectorAll('[data-di]').forEach(b => b.onclick = async () => { const l = L(b.dataset.l), i = l.items.find(x => x.id === b.dataset.di); l.items = l.items.filter(x => x !== i); render(); if (await run(sb.from('list_items').delete().eq('id', i.id))) toast('Eintrag gelöscht', () => run(sb.from('list_items').insert({id: i.id, list_id: l.id, text: i.text, done: i.done}))); });
   v.querySelectorAll('[data-add]').forEach(f => f.onsubmit = async ev => { ev.preventDefault(); const inp = f.querySelector('input'), t = inp.value.trim(); if (!t) return; const l = L(f.dataset.add); inp.value = ''; l.items.push({id: uuid(), text: t, done: false}); render(); setTimeout(() => $(`[data-add="${l.id}"] input`)?.focus(), 0); if (await run(sb.from('list_items').insert({list_id: l.id, text: t}))) act(l.cal, `hat „${t}“ zu „${l.name}“ hinzugefügt`); });
@@ -907,7 +910,7 @@ function bindLists() {
 function listForm() {
   const cs = myCals().filter(c => canEdit(c.id));
   openDlg('Neue Liste', `<label for="nl-n">Name</label><input id="nl-n" maxlength="80" placeholder="z. B. Einkaufsliste, To-dos Umzug"><label for="nl-c">Kalender</label><select id="nl-c">${cs.map(c => `<option value="${esc(c.id)}" ${c.id === active ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>`, `<button class="sec" data-close>Abbrechen</button><button class="pri" id="nl-s">Anlegen</button>`);
-  $('#nl-s').onclick = async () => { const n = $('#nl-n').value.trim(); if (!n) return; const cid = $('#nl-c').value; if (await run(sb.from('lists').insert({calendar_id: cid, name: n}), 'Liste angelegt')) { Draft.del('list:new'); act(cid, `hat die Liste „${n}“ angelegt`); dlg.close(); } };
+  $('#nl-s').onclick = async () => { const n = $('#nl-n').value.trim(); if (!n) return; const cid = $('#nl-c').value, id = uuid(); openLists.add(id); if (await run(sb.from('lists').insert({id, calendar_id: cid, name: n}), 'Liste angelegt')) { Draft.del('list:new'); act(cid, `hat die Liste „${n}“ angelegt`); dlg.close(); } };
   formDraft('list:new', ['nl-n', 'nl-c']);
 }
 
